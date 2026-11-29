@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 \ir ../migrations/20261027213003_manual_vehicle_phase_start.sql
-\ir ../migrations/20261027213003_manual_vehicle_phase_start.sql
+\ir ../migrations/20261126065000_manual_station_start_unblocked.sql
 begin;
 insert into companies(id,name) values('60000000-0000-0000-0000-000000000006','Manual fixture');
 insert into company_members(company_id,user_id,display_name,role) values
