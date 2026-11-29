@@ -89,11 +89,11 @@ select production_manual_start('60000000-0000-0000-0000-000000000006','manual-pa
 select production_manual_start('60000000-0000-0000-0000-000000000006','manual-paint4','paint');
 select production_timer_action('60000000-0000-0000-0000-000000000006','manual-paint4','finish');
 -- Virtual bay exemption does not remove the technical drying wait.
-do $begin
+do $$begin
  begin
   perform production_manual_start('60000000-0000-0000-0000-000000000006','manual-paint4','unmask');raise exception 'Drying bypass';
  exception when raise_exception then if sqlerrm<>'Attesa asciugatura prima di proseguire' then raise;end if;end;
-end $;
+end $$;
 do $$begin
  if (select count(distinct job_id) from production_live_segments where company_id='60000000-0000-0000-0000-000000000006' and job_id like 'manual-paint%' and phase_id='paint' and manual_start)<>4 then raise exception 'Manual paint starts lost';end if;
 end $$;
