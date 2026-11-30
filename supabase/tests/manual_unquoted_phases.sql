@@ -66,9 +66,9 @@ select production_manual_start('70000000-0000-0000-0000-000000000007','extra-sta
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station1','pause');
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000003';
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station2','manual-phase:wash-exterior');
-do $begin
+do $$begin
  if not exists(select 1 from production_live_segments where company_id='70000000-0000-0000-0000-000000000007' and job_id='extra-station2' and manual_start and ended_at is null) then raise exception 'Manual extra station start missing';end if;
-end $;
+end $$;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station1','finish');
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000003';
@@ -78,9 +78,9 @@ select production_manual_start('70000000-0000-0000-0000-000000000007','extra-sta
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station4','manual-phase:painting');
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station5','manual-phase:painting');
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station6','manual-phase:painting');
-do $begin
+do $$begin
  if not exists(select 1 from production_live_segments where company_id='70000000-0000-0000-0000-000000000007' and job_id='extra-station6' and manual_start and ended_at is null) then raise exception 'Manual extra station start missing';end if;
-end $;
+end $$;
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station5','manual-phase:painting');
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station5','finish');
 do $$begin
