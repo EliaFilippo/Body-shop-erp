@@ -1190,6 +1190,7 @@ export function generateOperatorPrograms(data: ErpData, date = todayKey(), reaso
         const normalize=(at:string)=>nextWorkingInstant(at,data.plannerSettings,state.operator)
         const start=normalize([state.nextAt,candidate.readyAt,schedulingFloor,needsSupport?support.nextAt:''].sort().at(-1)!)
         const end=(at:string)=>addWorkingMinutes(at,Math.min(minutes,automaticMinutesAvailable(at,state.operator)),data.plannerSettings,state.operator)
+        if(candidate.phase.manualOnlyStationWork===true && candidate.phase.status==='In lavorazione')return start
         if(isWashingPhase(candidate.phase.name))return findWashStationStart(start,candidate.job.id,washReservations,end,normalize)
         if(candidate.phase.status==='In lavorazione')return start
         const drying=candidate.phase.name==='Verniciatura'?Math.max(0,Number(candidate.phase.technicalWaitMinutes??60))*60_000:0
@@ -1276,7 +1277,8 @@ export function generateOperatorPrograms(data: ErpData, date = todayKey(), reaso
     const workerMinutes=(index:number)=>item.phase.sharedTimeKey||item.job.workflowCycle==='elias-v1'?Math.max(0,Math.min(duration,residual-duration*index)):duration
     const crewEnd=(start:string)=>selected.map((state,index)=>addWorkingMinutes(start,Math.min(workerMinutes(index),automaticMinutesAvailable(start,state.operator)),data.plannerSettings,state.operator)).sort().at(-1)!
     const painting=item.phase.name==='Verniciatura'
-    const usesBox=!isWashingPhase(item.phase.name)
+    const manualOnly=item.phase.manualOnlyStationWork===true && item.phase.status==='In lavorazione'
+    const usesBox=!manualOnly&&!isWashingPhase(item.phase.name)
     const drying=painting?Math.max(0,Number(item.phase.technicalWaitMinutes??60))*60_000:0
     const stationEnd=(start:string)=>new Date(new Date(crewEnd(start)).getTime()+drying).toISOString()
     const startAt = usesBox&&item.phase.status!=='In lavorazione'
@@ -1289,13 +1291,13 @@ export function generateOperatorPrograms(data: ErpData, date = todayKey(), reaso
         }
         return aligned
       })
-      : isWashingPhase(item.phase.name)?findWashStationStart(sharedStartAt,item.job.id,washReservations,crewEnd,at=>nextWorkingInstant(at,data.plannerSettings,selected[0]?.operator)):sharedStartAt
+      : !manualOnly&&isWashingPhase(item.phase.name)?findWashStationStart(sharedStartAt,item.job.id,washReservations,crewEnd,at=>nextWorkingInstant(at,data.plannerSettings,selected[0]?.operator)):sharedStartAt
     duration=Math.min(duration,...selected.map(({operator})=>automaticMinutesAvailable(startAt,operator)))
     if(duration<=0)continue
     if(startAt.slice(0,10)>horizonEndDate)continue
     const endAt = crewEnd(startAt)
-    if(isWashingPhase(item.phase.name))washReservations.push({jobId:item.job.id,startAt,endAt})
-    if (item.phase.name === 'Scartatura' && duration >= personMinutes) {
+    if(!manualOnly&&isWashingPhase(item.phase.name))washReservations.push({jobId:item.job.id,startAt,endAt})
+    if (!manualOnly && item.phase.name === 'Scartatura' && duration >= personMinutes) {
       for (const reservation of paintReservations) {
         if (reservation.jobId === item.job.id && reservation.startAt < endAt && reservation.endAt > endAt) reservation.endAt = endAt
       }
