@@ -1336,7 +1336,7 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
         aligned = next;
       }
       return aligned;
-    }) : isWashingPhase(item.phase.name) ? findWashStationStart(sharedStartAt, item.job.id, washReservations, crewEnd, (at) => nextWorkingInstant(at, data.plannerSettings, selected[0]?.operator)) : sharedStartAt;
+    }) : !manualOnly && isWashingPhase(item.phase.name) ? findWashStationStart(sharedStartAt, item.job.id, washReservations, crewEnd, (at) => nextWorkingInstant(at, data.plannerSettings, selected[0]?.operator)) : sharedStartAt;
     duration = Math.min(duration, ...selected.map(({ operator }) => automaticMinutesAvailable(startAt, operator)));
     if (duration <= 0) continue;
     if (startAt.slice(0, 10) > horizonEndDate) continue;
