@@ -1249,6 +1249,7 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
         const normalize3 = (at) => nextWorkingInstant(at, data.plannerSettings, state.operator);
         const start = normalize3([state.nextAt, candidate.readyAt, schedulingFloor, needsSupport ? support.nextAt : ""].sort().at(-1));
         const end = (at) => addWorkingMinutes(at, Math.min(minutes, automaticMinutesAvailable(at, state.operator)), data.plannerSettings, state.operator);
+        if (candidate.phase.manualOnlyStationWork === true && candidate.phase.status === "In lavorazione") return start;
         if (isWashingPhase(candidate.phase.name)) return findWashStationStart(start, candidate.job.id, washReservations, end, normalize3);
         if (candidate.phase.status === "In lavorazione") return start;
         const drying2 = candidate.phase.name === "Verniciatura" ? Math.max(0, Number(candidate.phase.technicalWaitMinutes ?? 60)) * 6e4 : 0;
@@ -1323,7 +1324,8 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
     const workerMinutes = (index) => item.phase.sharedTimeKey || item.job.workflowCycle === "elias-v1" ? Math.max(0, Math.min(duration, residual - duration * index)) : duration;
     const crewEnd = (start) => selected.map((state, index) => addWorkingMinutes(start, Math.min(workerMinutes(index), automaticMinutesAvailable(start, state.operator)), data.plannerSettings, state.operator)).sort().at(-1);
     const painting = item.phase.name === "Verniciatura";
-    const usesBox = !isWashingPhase(item.phase.name);
+    const manualOnly = item.phase.manualOnlyStationWork === true && item.phase.status === "In lavorazione";
+    const usesBox = !manualOnly && !isWashingPhase(item.phase.name);
     const drying = painting ? Math.max(0, Number(item.phase.technicalWaitMinutes ?? 60)) * 6e4 : 0;
     const stationEnd = (start) => new Date(new Date(crewEnd(start)).getTime() + drying).toISOString();
     const startAt = usesBox && item.phase.status !== "In lavorazione" ? findPaintStationStart(sharedStartAt, item.job.id, paintReservations, stationEnd, (at) => {
@@ -1339,8 +1341,8 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
     if (duration <= 0) continue;
     if (startAt.slice(0, 10) > horizonEndDate) continue;
     const endAt = crewEnd(startAt);
-    if (isWashingPhase(item.phase.name)) washReservations.push({ jobId: item.job.id, startAt, endAt });
-    if (item.phase.name === "Scartatura" && duration >= personMinutes) {
+    if (!manualOnly && isWashingPhase(item.phase.name)) washReservations.push({ jobId: item.job.id, startAt, endAt });
+    if (!manualOnly && item.phase.name === "Scartatura" && duration >= personMinutes) {
       for (const reservation of paintReservations) {
         if (reservation.jobId === item.job.id && reservation.startAt < endAt && reservation.endAt > endAt) reservation.endAt = endAt;
       }
