@@ -27,6 +27,8 @@ jobs:
         run: psql -f supabase/tests/live_production.sql
       - name: Phase signatures, employee hours, overtime and Rome midnight
         run: psql -f supabase/tests/production_phases_hours.sql
+      - name: Ordinary hours use the Rome shift and productive-hours threshold
+        run: psql -f supabase/tests/productive_shift_hours.sql
       - name: Confirmed quote protection and owner audit
         run: psql -f supabase/tests/confirmed_estimates.sql
       - name: Owner password reauthentication, expired credentials and refresh bypass
