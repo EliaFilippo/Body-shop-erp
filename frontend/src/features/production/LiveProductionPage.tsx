@@ -168,6 +168,8 @@ export function LiveProductionPage() {
   },[cancelRead])
 
   const stale = performance.now() - lastSample.current > 20000
+  const romeDay = (value: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
+  const todayProgram = (feed?.program ?? []).filter(task => Number.isFinite(Date.parse(task.startAt)) && romeDay(task.startAt) === romeDay(new Date().toISOString()))
   const ownRunning = feed?.jobs.find(j => j.ownStatus === 'running')
 
   const timeAlert = liveTimeAlert(feed, (performance.now() - lastSample.current) / 1000, stale)
@@ -200,8 +202,8 @@ export function LiveProductionPage() {
       {feed.operatorName && <ContinueDay feed={feed} busy={busy} stale={stale} onContinue={until=>void act('production_continue_day',{p_until:until})}/>}
       {feed.today && <section className="live-day-hours"><h2>Le mie ore di oggi</h2><HoursTotals report={feed.today} elapsed={(performance.now() - lastSample.current) / 1000} stale={stale} />
         <p>Conteggio dei periodi di lavoro avviati con Start. Pausa e Fine fermano il conteggio personale. Gli extra superano l’orario giornaliero configurato.</p></section>}
-      {feed.operatorName && <section className="live-day-hours"><h2>Programma · i miei lavori assegnati</h2><p>Proposte secondo le priorità di consegna, margine e attesa. Puoi scegliere il lavoro manualmente qui sotto senza modificare il programma.</p>
-        {feed.program?.length ? <ol>{feed.program.map(task => <li key={task.id}><strong>{task.coneNumber!=null&&<span className="live-program-cone">CONO {task.coneNumber}</span>}{task.plate} · {phaseDisplayName(task.phaseName)}</strong>
+      {feed.operatorName && <section className="live-day-hours"><h2>Programma di oggi · i miei lavori assegnati</h2><p>Proposte secondo le priorità di consegna, margine e attesa. Puoi scegliere il lavoro manualmente qui sotto senza modificare il programma.</p>
+        {todayProgram.length ? <ol>{todayProgram.map(task => <li key={task.id}><strong>{task.coneNumber!=null&&<span className="live-program-cone">CONO {task.coneNumber}</span>}{task.plate} · {phaseDisplayName(task.phaseName)}</strong>
           {task.id.startsWith('office-manual:') ? <p>Programma manuale dell’ufficio</p> : task.id.startsWith('early-phase:') ? <p>Fase indipendente anticipata</p> : task.updatedFromManual && <p>Fase aggiornata dalle lavorazioni manuali.</p>}<p>Previsto: {new Date(task.startAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}</p>
           {!!task.panels?.length && <p>{task.panels.join(', ')}</p>}
           {task.ready ? <a href={`#vettura-${encodeURIComponent(task.jobId)}`} onClick={() => {setOpenedEarlyTaskId(task.id.startsWith('early-phase:') ? task.id : null);setSelectionMode(task.id.startsWith('early-phase:') ? 'manual' : 'automatic');setVehicleSearch('');setPhaseChoices(current => ({ ...current, [task.jobId]: task.phaseId }))}}>Apri vettura e fase</a>
