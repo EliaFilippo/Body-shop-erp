@@ -1,7 +1,7 @@
 import { confirmedQuoteForecasts } from './cashflow'
 import 'fake-indexeddb/auto'
 import { describe,expect,it } from 'vitest'
-import { emptyData } from './erp'
+import { deleteVehicle, emptyData } from './erp'
 import { createDefaultQuote } from './acceptance'
 import { chooseEliasPrice, makeMinorDamagePreset, minorDamageLines } from './damageQuote'
 import { eliasPricesForPanel, ELIAS_PRICE_LIST } from './eliasPriceList'
@@ -54,6 +54,24 @@ describe('preventivo fast',()=>{
   const before=JSON.stringify(data)
   expect(()=>createFastEstimate(data,{...input,quote:{...quote,damageLines:[{...quote.damageLines[0],estimatedMinutes:0}]}})).toThrow('Completa tempo')
   expect(JSON.stringify(data)).toBe(before)
+ })
+ it.each([false, true])('riutilizza la targa dopo l’eliminazione della vettura (dati precedenti: %s)', legacy => {
+  const {data,quote}=setup()
+  const confirmedInput={...input,quote,confirmed:true}
+  const first=createFastEstimate(data,confirmedInput)
+  const vehicle=first.vehicles[0]
+  const job=first.jobs![0]
+  expect(()=>createFastEstimate(first,confirmedInput)).toThrow('commessa aperta')
+
+  const removed=legacy ? {...first,vehicles:[]} : deleteVehicle(first,vehicle.id)
+  if (!legacy) expect(removed.jobs![0]).toMatchObject({id:job.id,status:'Annullata',coneNumber:null})
+
+  const next=createFastEstimate(removed,confirmedInput)
+  expect(next.vehicles[0]).toMatchObject({plate:vehicle.plate})
+  expect(next.vehicles[0].id).not.toBe(vehicle.id)
+  expect(next.jobs).toHaveLength(2)
+  expect(next.jobs![0].vehicleId).toBe(next.vehicles[0].id)
+  expect(next.jobs![1]).toMatchObject({id:job.id,status:'Annullata',coneNumber:null})
  })
  it('salva e ricarica eccezioni, tempario e prezzi, mantenendo lo storico dei preventivi',async()=>{
   const {data,quote}=setup();const next=createFastEstimate(data,{...input,quote,hourOverrides:{p:0.25,ve:0.75}})
