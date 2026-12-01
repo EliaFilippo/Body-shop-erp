@@ -191,6 +191,14 @@ function mergeById<T extends { id: string }>(latest: T[], incoming: T[]): T[] {
 }
 
 function mergeForStaleSave(latest: ErpData, incoming: ErpData): ErpData {
+  const latestVehicles = new Map(latest.vehicles.map(vehicle => [vehicle.id, vehicle]))
+  for (const vehicle of incoming.vehicles) {
+    const saved = latestVehicles.get(vehicle.id)
+    if (saved && (saved.appointmentConfirmed || vehicle.appointmentConfirmed) && (
+      Boolean(saved.appointmentConfirmed) !== Boolean(vehicle.appointmentConfirmed) ||
+      saved.scheduledStartDate !== vehicle.scheduledStartDate || saved.requestedDeliveryDate !== vehicle.requestedDeliveryDate
+    )) throw new Error('Salvataggio sospeso: appuntamento modificato in un’altra scheda. Ricarica l’archivio prima di confermare o sbloccare le date.')
+  }
   return {
     ...incoming,
     customers: mergeById(latest.customers, incoming.customers),
