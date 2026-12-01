@@ -406,6 +406,21 @@ export function deleteCustomer(data: ErpData, customerId: string): ErpData {
   return { ...data, customers: data.customers.filter((customer) => customer.id !== customerId) }
 }
 
+export function cancelJobsForRemovedVehicles(data: ErpData, vehicleIds: ReadonlySet<string>): ErpData {
+  const timestamp = now()
+  const jobs = data.jobs?.map(job => {
+    if (!job.vehicleId || !vehicleIds.has(job.vehicleId) || ['Consegnata', 'Annullata'].includes(job.status)) return job
+    return {
+      ...job,
+      status: 'Annullata' as const,
+      coneNumber: null,
+      updatedAt: timestamp,
+      history: [{ id: id(), at: timestamp, actor: 'Ufficio', message: 'Commessa annullata perché la vettura è stata eliminata.' }, ...(job.history ?? [])],
+    }
+  })
+  return jobs?.some((job, index) => job !== data.jobs?.[index]) ? { ...data, jobs } : data
+}
+
 export function deleteVehicle(data: ErpData, vehicleId: string): ErpData {
   const vehicle = data.vehicles.find((item) => item.id === vehicleId)
   if (!vehicle) throw new Error('Vettura non trovata.')
@@ -413,7 +428,12 @@ export function deleteVehicle(data: ErpData, vehicleId: string): ErpData {
   const history = vehicle.coneNumber === null
     ? data.coneHistory
     : [event(vehicle, vehicle.coneNumber, 'Liberato', 'Vettura eliminata dall’archivio'), ...data.coneHistory]
-  return { ...data, vehicles: data.vehicles.filter((item) => item.id !== vehicleId), coneHistory: history }
+  return cancelJobsForRemovedVehicles({
+    ...data,
+    vehicles: data.vehicles.filter((item) => item.id !== vehicleId),
+    coneHistory: history,
+    production: stopVehicleWork(data.production, vehicleId, now()),
+  }, new Set([vehicleId]))
 }
 
 const event = (
