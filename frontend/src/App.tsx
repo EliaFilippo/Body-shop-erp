@@ -1115,14 +1115,19 @@ function App() {
     setData(current=>enableFilippoTransport(current,cloudMembership.companyId))
   },[databaseReady,cloudReady,cloudMembership])
   const savePlannerSettings = async (plannerSettings: ErpData['plannerSettings']) => {
-    const absencesChanged = JSON.stringify(data.plannerSettings.absences) !== JSON.stringify(plannerSettings.absences)
+    const previousSettings = data.plannerSettings
+    const absencesChanged = JSON.stringify(previousSettings.absences) !== JSON.stringify(plannerSettings.absences)
+    const operatorSchedules = (settings: ErpData['plannerSettings']) => settings.operators.map(
+      ({ id, active, dailyHours, weeklySchedule }) => ({ id, active, dailyHours, weeklySchedule }),
+    )
+    const schedulesChanged = JSON.stringify(operatorSchedules(previousSettings)) !== JSON.stringify(operatorSchedules(plannerSettings))
     const editedAt = new Date().toISOString()
     const planningNow = toRomePlanningClock(editedAt)
-    const nextData = absencesChanged
+    const nextData = absencesChanged || schedulesChanged
       ? recalculateOperatorPrograms({
         ...data,
         plannerSettings: { ...plannerSettings, operatorProgramEditedAt: editedAt },
-      }, planningNow.slice(0, 10), 'Ricalcolo per variazione assenze', planningNow)
+      }, planningNow.slice(0, 10), schedulesChanged ? 'Ricalcolo per variazione orari operatori' : 'Ricalcolo per variazione assenze', planningNow)
       : { ...data, plannerSettings }
     try {
       await saveDatabase(nextData)
