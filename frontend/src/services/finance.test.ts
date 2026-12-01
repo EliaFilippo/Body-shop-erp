@@ -97,6 +97,30 @@ describe('finance core rules', () => {
     expect(invoiceResidual(withRiba.invoices[0])).toBe(0)
   })
 
+  it('distingue lo stesso numero di distinta su conti diversi e applica il residuo della fattura a entrambi', () => {
+    const source = makeData()
+    source.bankAccounts.push({ ...source.bankAccounts[0], id: 'b2', name: 'Secondo conto' })
+    const data = createInvoice(source, {
+      customerId: 'c1', vehicleIds: ['1'], number: 'RIBA-001', issueDate: '2026-03-01',
+    })
+    const invoice = data.invoices[0]
+    const input = {
+      number: 'RIBA-001', bankAccountId: 'b1', presentationDate: '2026-03-02', dueDate: invoice.dueDate,
+      allocations: [{ invoiceId: invoice.id, amount: 10 }],
+    }
+    const first = createRibaBatch(data, input)
+    const second = createRibaBatch(first, { ...input, number: ' riba-001 ', bankAccountId: 'b2' })
+    expect(second.ribaBatches.map(batch => batch.bankAccountId)).toEqual(['b2', 'b1'])
+    expect(second.invoices[0].ribaAllocatedAmount).toBe(20)
+    const appended = createRibaBatch(second, input)
+    expect(appended.ribaBatches).toHaveLength(2)
+    expect(appended.ribaBatches.find(batch => batch.bankAccountId === 'b1')?.allocations[0].amount).toBe(20)
+    expect(() => createRibaBatch(appended, { ...input, dueDate: '2026-12-01' })).toThrow(/stesse date/)
+    expect(() => createRibaBatch(appended, {
+      ...input, bankAccountId: 'b2', allocations: [{ invoiceId: invoice.id, amount: invoice.total }],
+    })).toThrow(/residuo disponibile/)
+  })
+
   it('registra anticipo e poi incasso definitivo della distinta RIBA', () => {
     const data = createInvoice(makeData(), {
       customerId: 'c1',
