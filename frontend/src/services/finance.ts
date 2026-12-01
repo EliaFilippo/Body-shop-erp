@@ -501,10 +501,20 @@ export function createRibaBatch(
 ): ErpData {
   if (!input.number.trim()) throw new Error('Il numero distinta è obbligatorio.')
   for(const value of [input.presentationDate,input.dueDate,input.collectionDate||input.dueDate])if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value)))throw new Error('Controlla le date della distinta RIBA.')
-  const existing = data.ribaBatches.find(item => item.number.trim().toLowerCase() === input.number.trim().toLowerCase() && !['Stornata','Insoluta'].includes(item.status))
-  if (existing && (existing.status !== 'Presentata' || existing.advancedAmount > 0 || existing.bankAdvanceApplied || existing.bankAccountId !== input.bankAccountId || existing.presentationDate !== input.presentationDate || existing.dueDate !== input.dueDate || (existing.collectionDate || existing.dueDate) !== (input.collectionDate || input.dueDate))) throw new Error('Per aggiungere vetture alla distinta usa la stessa banca e le stesse date, prima di anticipi o incassi.')
   const bank = data.bankAccounts.find((item) => item.id === input.bankAccountId)
   if (!bank) throw new Error('Banca non trovata.')
+  const number = input.number.trim().toLowerCase()
+  const matchingBatches = data.ribaBatches.filter(item => item.bankAccountId === bank.id
+    && item.number.trim().toLowerCase() === number && !['Stornata', 'Insoluta'].includes(item.status))
+  if (matchingBatches.length > 1) throw new Error('Più distinte hanno questo numero sul conto selezionato. Verifica le registrazioni.')
+  const [existing] = matchingBatches
+  if (existing && (existing.status !== 'Presentata' || existing.advancedAmount > 0 || existing.bankAdvanceApplied)) {
+    throw new Error('Il numero identifica una distinta già chiusa o anticipata su questo conto.')
+  }
+  if (existing && (existing.presentationDate !== input.presentationDate || existing.dueDate !== input.dueDate
+    || (existing.collectionDate || existing.dueDate) !== (input.collectionDate || input.dueDate))) {
+    throw new Error('Per aggiungere fatture o vetture alla distinta di questo conto, usa le stesse date.')
+  }
   const pendingVehicleLinks = input.pendingVehicleLinks ?? []
   if (!input.allocations.length && !pendingVehicleLinks.length) throw new Error('Inserisci almeno una vettura o fattura nella distinta.')
   const pendingIds = new Set<string>()
