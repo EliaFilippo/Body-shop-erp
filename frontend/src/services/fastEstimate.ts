@@ -2,7 +2,7 @@ import { toRomePlanningClock } from './romePlanningClock'
 import { StationAvailabilityError } from './paintStations'
 import { expectedPaymentDate } from './paymentTerms'
 import type { AcceptanceQuote, ErpData, EstimateDocument, EstimateLine, EstimatePaymentTerms, FastHourOverrides } from '../types'
-import { addVehicle, createCustomer, normalizePlate } from './erp'
+import { addVehicle, cancelJobsForRemovedVehicles, createCustomer, normalizePlate } from './erp'
 import { acceptanceEstimateLines, damageQuoteError } from './damageQuote'
 import { approveEstimateAndCreateJob, createEstimate, updateEstimate } from './workflow'
 import { createQuoteDocument } from './documents'
@@ -41,9 +41,15 @@ export function createFastEstimate(data:ErpData,input:FastEstimateInput,at=new D
  if(plate.length<5)throw new Error('Inserisci una targa valida.')
  const error=damageQuoteError(input.quote.damageLines||[])
  if(error)throw new Error(error)
- if((data.jobs||[]).some(j=>normalizePlate(j.plate)===plate&&!['Consegnata','Annullata'].includes(j.status)))throw new Error('Esiste già una commessa aperta per questa targa. Aprila da Preventivi / Commesse.')
+ const matchingJobs = (data.jobs ?? []).filter(job => normalizePlate(job.plate) === plate)
+ const existingVehicleIds = new Set(data.vehicles.map(vehicle => vehicle.id))
+ const removedVehicleIds = new Set<string>()
+ for (const job of matchingJobs) {
+  if (job.vehicleId && !existingVehicleIds.has(job.vehicleId)) removedVehicleIds.add(job.vehicleId)
+ }
+ let next = cancelJobsForRemovedVehicles(data, removedVehicleIds)
+ if((next.jobs||[]).some(j=>normalizePlate(j.plate)===plate&&!['Consegnata','Annullata'].includes(j.status)))throw new Error('Esiste già una commessa aperta per questa targa. Aprila da Preventivi / Commesse.')
  if((data.estimates||[]).some(e=>e.id!==input.estimateId&&normalizePlate(e.plate)===plate&&!e.convertedJobId&&!['Rifiutato','Scaduto'].includes(e.status)))throw new Error('Esiste già un preventivo aperto per questa targa. Aprilo da Preventivi / Commesse.')
- let next=data
  let vehicle=next.vehicles.find(v=>normalizePlate(v.plate)===plate)
  let customer=next.customers.find(c=>c.id===(vehicle?.customerId||input.customerId))
  if(vehicle&&input.customerId&&input.customerId!==vehicle.customerId)throw new Error('La vettura appartiene a un altro cliente: verifica l’anagrafica.')
