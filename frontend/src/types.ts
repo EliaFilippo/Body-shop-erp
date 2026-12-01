@@ -1099,9 +1099,14 @@ export interface EstimatePaymentTerms {
   expectedInvoiceDate: string
 }
 
+export type FastHourGroup = 'sr' | 'la' | 've' | 'sc' | 'p' | 'luc' | 'lavInt' | 'lav' | 'me' | 'other'
+export type FastHourOverrides = Partial<Record<FastHourGroup, number>>
+
 export interface EstimateDocument {
   presentInShop?: boolean
   source?: 'fast'
+  fastHourOverrides?: FastHourOverrides
+  fastHoursTotal?: number
   planningPrecedence?: boolean
   selectedPhases?: string[]
   id: string

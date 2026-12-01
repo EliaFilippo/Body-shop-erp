@@ -7,13 +7,14 @@ import { VehiclePresenceButton } from './VehiclePresenceButton'
 import { FastPaymentTerms } from './FastPaymentTerms'
 import { OptionalPanelPhases } from './OptionalPanelPhases'
 import { useMemo, useRef, useState } from 'react'
-import type { ErpData, EstimateDocument, EstimateLine, EstimatePaymentTerms } from '../../types'
+import type { ErpData, EstimateDocument, EstimateLine, EstimatePaymentTerms, FastHourGroup, FastHourOverrides } from '../../types'
 import { Modal } from '../../components/Modal'
 import { MoneyInput } from '../../components/MoneyInput'
 import { createDefaultQuote } from '../../services/acceptance'
 import { chooseEliasPrice, recalculateDamageLine, damageQuoteIssue, damageLineForSave, damageLineDescription, acceptanceEstimateLines } from '../../services/damageQuote'
 import { eliasPricesForPanel, eliasEntryForWork } from '../../services/eliasPriceList'
 import { createFastEstimate } from '../../services/fastEstimate'
+import { FAST_HOUR_GROUPS, fastEstimateHours, summarizeFastEstimateHours } from '../../services/fastEstimateHours'
 import { fastEstimateWhatsAppLink } from '../../services/fastEstimateWhatsApp'
 import { normalizePlate } from '../../services/erp'
 import { WORK_CYCLE, phaseDisplayName, SHARED_TIME_PHASES } from '../../services/workCycle'
@@ -40,6 +41,9 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
  const [delivery,setDelivery]=useState(initial?.requestedDeliveryDate??'')
  const [planningPrecedence,setPlanningPrecedence]=useState(initial?.planningPrecedence??false)
  const [termsOverride,setTermsOverride]=useState<EstimatePaymentTerms|null>(initial?.paymentTerms??null)
+ const [hourInputs,setHourInputs]=useState<Partial<Record<FastHourGroup,string>>>(()=>Object.fromEntries(
+  Object.entries(initial?.fastHourOverrides??{}).map(([key,hours])=>[key,String(hours).replace('.',',')]),
+ ))
  const [notes,setNotes]=useState(initial?.notes??'')
  const [error,setError]=useState('')
  const busy=useRef(false)
@@ -98,10 +102,24 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
   return sum + net + Math.round(net * line.vatRate) / 100
  }, 0) : taxable * (1 + quote.appliedVatRate / 100)
  const minutes=lines.reduce((sum,line)=>sum+(line.estimatedMinutes||0),0)+(wash?(data.plannerSettings.eliasExteriorWashMinutes??25):0)
+ const automaticMinutes=fastEstimateHours(lines,wash?(data.plannerSettings.eliasExteriorWashMinutes??25):0)
+ const hourOverrides: FastHourOverrides={}
+ let invalidHours=false
+ const hourGroups=FAST_HOUR_GROUPS.map(([key,label,description])=>{
+  const input=(hourInputs[key]??'').trim()
+  const hours=Number(input.replace(',','.'))
+  const invalid=Boolean(input)&&(!/^\d+(?:[.,]\d{1,2})?$/.test(input)||!Number.isFinite(hours))
+  if(invalid)invalidHours=true
+  if(input&&!invalid)hourOverrides[key]=hours
+  const automatic=automaticMinutes[key]/60
+  return {key,label,description,automatic,hours:hourOverrides[key]??automatic,invalid}
+ })
+ const {pendingPaintMinutes,total:summaryHours}=summarizeFastEstimateHours(automaticMinutes,hourOverrides)
+ const formatHours=(hours:number)=>hours.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})
  const marginRate = useMemo(() => marginTargetRate(data, quote.monthKey, undefined, undefined, vehicleWork), [data, quote.monthKey, vehicleWork])
  return <Modal title="Preventivo fast" onClose={onCancel}>
-  <form onSubmit={e=>{e.preventDefault();if(busy.current||invalidDiscount)return;busy.current=true;try{
-   const next=createFastEstimate(data,{estimateId:initial?.id,plate,customerId:owner?.id||customerId,newCustomer:customerId==='new'?{name,phone}:undefined,quote,confirmed,presentInShop,requestedDeliveryDate:delivery,planningPrecedence,notes,paymentTerms:terms},undefined,livePrograms)
+  <form onSubmit={e=>{e.preventDefault();if(busy.current||invalidDiscount||invalidHours)return;busy.current=true;try{
+   const next=createFastEstimate(data,{estimateId:initial?.id,hourOverrides,plate,customerId:owner?.id||customerId,newCustomer:customerId==='new'?{name,phone}:undefined,quote,confirmed,presentInShop,requestedDeliveryDate:delivery,planningPrecedence,notes,paymentTerms:terms},undefined,livePrograms)
    const saved = initial ? next.estimates!.find(item=>item.id===initial.id)! : next.estimates![0]
    const send=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='whatsapp'
    const link=send?fastEstimateWhatsAppLink(saved,targetPhone):null
@@ -164,9 +182,27 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
    <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>Il cliente ha già confermato questo preventivo</label>
    <label>Numero WhatsApp del cliente<input type="tel" value={targetPhone} placeholder="+39 333 1234567" onChange={e=>setWhatsappPhone(e.target.value)}/></label>
    <p>Il gestionale scarica il preventivo PDF e apre WhatsApp. Nella chat premi la graffetta → Documento e allega il PDF appena scaricato. Conferma l’invio dall’account aziendale collegato; il preventivo resta da confermare finché non registri l’approvazione del cliente.</p>
+   <section className="panel" aria-label="Riepilogo ore">
+    <h3>Riepilogo ore</h3>
+    <div className="form-grid">
+     {hourGroups.filter(group=>group.key!=='other'||group.automatic>0||hourInputs[group.key]).map(group=><details key={group.key}>
+      <summary>{group.label} · {formatHours(group.hours)} h{hourOverrides[group.key]!==undefined?' · Manuale':''}</summary>
+      <p>{group.description} · Automatiche {formatHours(group.automatic)} h</p>
+      <label>Ore {group.label}<input inputMode="decimal" value={hourInputs[group.key]??''}
+       placeholder={formatHours(group.automatic)} aria-invalid={group.invalid}
+       onChange={event=>setHourInputs(current=>({...current,[group.key]:event.target.value}))}/></label>
+      {group.invalid&&<p role="alert">Inserisci ore con al massimo due decimali.</p>}
+      <button type="button" className="secondary" disabled={!hourInputs[group.key]}
+       onClick={()=>setHourInputs(current=>({...current,[group.key]:''}))}>Ripristina automatico</button>
+     </details>)}
+    </div>
+    {pendingPaintMinutes>0&&<p>{pendingPaintMinutes} min da ripartire tra P e VE. I valori manuali di P e VE entrano nel totale quando li inserisci entrambi.</p>}
+    <p><strong>Totale ore · {formatHours(summaryHours)} h</strong></p>
+    <small>Le correzioni si applicano al riepilogo. Per modificare i tempi di pianificazione, modifica le righe della lavorazione.</small>
+   </section>
    {lineError&&<p role="status">{lineError} <button type="button" className="secondary" onClick={goToIssue}>Vai alla riga {lineIssue!.lineIndex+1} da completare</button></p>}
    {error&&<p role="alert">{error}</p>}
-   <div className="planner-actions"><button type="button" className="secondary" onClick={onCancel}>Annulla</button><button type="submit" className="primary" disabled={!lines.length||Boolean(lineError)||invalidDiscount}>{confirmed?'Conferma e crea commessa':'Salva preventivo fast'}</button><button type="submit" value="whatsapp" className="primary" disabled={!lines.length||Boolean(lineError)||invalidDiscount}>Salva e invia su WhatsApp</button></div>
+   <div className="planner-actions"><button type="button" className="secondary" onClick={onCancel}>Annulla</button><button type="submit" className="primary" disabled={!lines.length||Boolean(lineError)||invalidDiscount||invalidHours}>{confirmed?'Conferma e crea commessa':'Salva preventivo fast'}</button><button type="submit" value="whatsapp" className="primary" disabled={!lines.length||Boolean(lineError)||invalidDiscount||invalidHours}>Salva e invia su WhatsApp</button></div>
   </form>
  </Modal>
 }

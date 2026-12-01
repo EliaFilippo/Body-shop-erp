@@ -56,10 +56,11 @@ describe('preventivo fast',()=>{
   expect(JSON.stringify(data)).toBe(before)
  })
  it('salva e ricarica eccezioni, tempario e prezzi, mantenendo lo storico dei preventivi',async()=>{
-  const {data,quote}=setup();const next=createFastEstimate(data,{...input,quote})
+  const {data,quote}=setup();const next=createFastEstimate(data,{...input,quote,hourOverrides:{p:0.25,ve:0.75}})
   next.plannerSettings.eliasPriceOverrides!['porta-ant-sx:porta']={prices:[400],times:{v:45}}
   next.plannerSettings.eliasExteriorWashMinutes=25
   await saveDatabase(next);const loaded=await loadDatabase()
+  expect(loaded.estimates![0]).toMatchObject({fastHourOverrides:{p:0.25,ve:0.75},fastHoursTotal:2})
   expect(loaded.plannerSettings.eliasPriceOverrides).toEqual(next.plannerSettings.eliasPriceOverrides)
   expect(loaded.estimates![0].lines[0]).toMatchObject({unitPrice:300,estimatedMinutes:120})
   const [future]=chooseEliasPrice(loaded.plannerSettings,[],panel,ELIAS_PRICE_LIST.find(e=>e.id==='porta')!,400,22,'lieve',60)
