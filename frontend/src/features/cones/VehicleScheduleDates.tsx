@@ -43,7 +43,7 @@ export function VehicleScheduleDates({ data, vehicle, onSave }: {
     } catch (error) { setCompatible(null); setMessage(error instanceof Error ? error.message : 'Verifica non riuscita.') }
   }}>
     <label>Inizio lavori<input type="date" disabled={locked} value={start} onChange={event => { setStart(event.target.value); clearResult() }} /></label>
-    <label>Consegna richiesta<input type="date" value={delivery} min={start || undefined} onChange={event => { setDelivery(event.target.value); clearResult() }} /></label>
+    <label>Consegna richiesta<input type="date" disabled={locked} value={delivery} min={start || undefined} onChange={event => { setDelivery(event.target.value); clearResult() }} /></label>
     <button type="submit" disabled={locked}>Verifica e imposta date</button>
     <button type="button" disabled={locked} onClick={() => { onSave('', ''); setStart(''); setDelivery(''); setCompatible(null); setMessage('Programmazione rimossa.') }}>Togli programmazione</button>
     {locked ? <><p role="status">Appuntamento confermato · date bloccate</p><button type="button" onClick={() => { onSave(start, delivery, 'unlock'); clearResult() }}>Sblocca appuntamento</button></> : <button type="button" disabled={!start || !delivery} onClick={confirm}>Conferma appuntamento</button>}
