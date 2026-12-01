@@ -1,3 +1,5 @@
+import 'fake-indexeddb/auto'
+import { loadDatabase, saveDatabase } from './database'
 import { describe,expect,it } from 'vitest'
 import { deliveredJobReport } from './deliveredJobReport'
 import { closedJobMargin } from './closedJobMargin'
@@ -87,6 +89,23 @@ describe('closed job margin', () => {
    workedSeconds: 2700, laborCents: 2250, marginCents: 47750, laborComplete: true,
   })
   expect(job.phases[0].tabletWorkedSeconds).toBe(1800)
+ })
+ it('preserves independent office and extra work through persistence without charging a duplicate tablet entry',async()=>{
+  const job=makeReportJob()
+  job.materialActualCost={amount:0,at:'',note:''}
+  const a=tabletWork('a','A',30)
+  const priorOffice={...a,id:'office-prior',startedAt:'2026-10-26T07:30:00Z',endedAt:'2026-10-26T08:00:00Z'}
+  const colleague={...a,id:'office-colleague',operatorName:'B',startedAt:'2026-10-26T08:00:00Z',endedAt:'2026-10-26T08:30:00Z'}
+  job.phases=[
+   phase('a',{tabletWorkedSeconds:1800,operatorAssignments:[a,priorOffice,{...a,id:'office-duplicate'},colleague]}),
+   phase('extra',{notRequired:true,manualExtra:true,tabletWorkedSeconds:0,operatorAssignments:[{...priorOffice,id:'office-extra'}]}),
+  ]
+  await saveDatabase({...structuredClone(emptyData),jobs:[job]})
+  const restored=(await loadDatabase()).jobs![0]
+  expect(deliveredJobReport(restored)).toMatchObject({workedSeconds:7200,complete:true,manual:true})
+  expect(closedJobMargin(restored,[internal(30),{...internal(40),id:'b',name:'B'}])).toMatchObject({
+   workedSeconds:7200,laborCents:6500,marginCents:43500,laborComplete:true,
+  })
  })
  it('subtracts recorded parts once and labels the quoted purchase cost as estimated when no receipt is recorded', () => {
   const job = makeReportJob()
