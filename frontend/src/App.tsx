@@ -1443,7 +1443,8 @@ function App() {
             query={query}
             onAdd={() => { setQuery(''); setModal({ type: 'vehicle' }) }}
             renderStatus={renderVehicleStatus}
-            renderActions={(vehicle, estimate, job) => <><VehicleScheduleDates data={displayData} vehicle={vehicle} onSave={(start, delivery, action) => {
+            renderActions={(vehicle, estimate, job) => <><VehicleScheduleDates data={displayData} vehicle={vehicle} saving={saveState !== 'synced' && saveState !== 'local'} onSave={(start, delivery, action) => {
+              setSaveState('saving')
               setData(current => setVehicleScheduleDates(current, vehicle.id, start, delivery, action))
               setError('')
             }} />{renderVehicleActions(vehicle)}{renderEstimateActions(estimate, job)}</>}
