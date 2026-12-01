@@ -14,7 +14,7 @@ begin
 end $migration$;
 -- Preserve confirmed dates even if an old browser or a planner writes the snapshot.
 create or replace function public.guard_confirmed_vehicle_appointments()
-returns trigger language plpgsql security definer set search_path=public,pg_temp as $
+returns trigger language plpgsql security definer set search_path=public,pg_temp as $$
 declare previous jsonb; revised jsonb;
 begin
  if new.payload->'vehicles' is not distinct from old.payload->'vehicles' then return new; end if;
@@ -36,7 +36,7 @@ begin
   end if;
  end loop;
  return new;
-end $;
+end $$;
 revoke all on function public.guard_confirmed_vehicle_appointments() from public;
 drop trigger if exists protect_confirmed_vehicle_appointments on public.erp_snapshots;
 create trigger protect_confirmed_vehicle_appointments before update on public.erp_snapshots
