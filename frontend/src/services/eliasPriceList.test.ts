@@ -29,6 +29,16 @@ describe('listino Elias dalla foto', () => {
     expect(entry('sottoporta').prices).toEqual([150, 170])
   })
 
+  it('applica 160 euro alla nuova lucidatura e conserva il prezzo salvato', () => {
+    const whole = QUOTE_PANELS.find(item => item.id === 'vettura-intera')!
+    const polish = eliasPricesForPanel(whole.id, whole.name, settings).find(item => item.id === 'lucidatura-totale')!
+    expect(polish.prices).toEqual([160, 200])
+    const [newLine] = chooseEliasPrice(settings, [], whole, polish, polish.prices[0], 22, 'lieve', 60)
+    expect(newLine.unitPrice).toBe(160)
+    const historicalLine = { ...newLine, unitPrice: 150 }
+    expect(recalculateDamageLine(historicalLine, settings).unitPrice).toBe(150)
+  })
+
   it('sostituisce mezzo/intero paraurti senza duplicare né toccare altri pannelli', () => {
     const bumper = { id: 'paraurti-anteriore', name: 'Paraurti anteriore' }
     let lines = chooseEliasPrice(settings, [], panel, entry('porta'), 150, 22, 'lieve', 60)
