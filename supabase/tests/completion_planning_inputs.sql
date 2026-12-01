@@ -29,7 +29,7 @@ insert into company_members(company_id,user_id,display_name,role)
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
 update erp_snapshots set payload=jsonb_set(payload,'{vehicles}','[{"id":"appointment","appointmentConfirmed":true,"scheduledStartDate":"2026-12-02","requestedDeliveryDate":"2026-12-03","calculatedDeliveryDate":"2026-12-10"}]')
  where company_id='95000000-0000-0000-0000-000000000009';
-do $begin
+do $$begin
  begin
   update erp_snapshots set payload=jsonb_set(payload,'{vehicles,0,requestedDeliveryDate}','"2026-12-11"') where company_id='95000000-0000-0000-0000-000000000009';
   raise exception 'Locked appointment moved';
@@ -39,18 +39,18 @@ do $begin
   raise exception 'Old client removed lock';
  exception when check_violation then null;end;
  update erp_snapshots set payload=jsonb_set(payload,'{vehicles,0,calculatedDeliveryDate}','"2026-12-12"') where company_id='95000000-0000-0000-0000-000000000009';
-end $;
+end $$;
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
-do $begin
+do $$begin
  begin
   update erp_snapshots set payload=jsonb_set(payload,'{vehicles,0,appointmentConfirmed}','false') where company_id='95000000-0000-0000-0000-000000000009';
   raise exception 'Unauthorized appointment unlock';
  exception when insufficient_privilege then null;end;
-end $;
+end $$;
 set local request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
 update erp_snapshots set payload=jsonb_set(payload,'{vehicles,0,appointmentConfirmed}','false') where company_id='95000000-0000-0000-0000-000000000009';
 update erp_snapshots set payload=jsonb_set(payload,'{vehicles,0,requestedDeliveryDate}','"2026-12-11"') where company_id='95000000-0000-0000-0000-000000000009';
-do $begin
+do $$begin
  if (select payload#>>'{vehicles,0,requestedDeliveryDate}' from erp_snapshots where company_id='95000000-0000-0000-0000-000000000009') is distinct from '2026-12-11' then raise exception 'Unlocked date did not save';end if;
-end $;
+end $$;
 rollback;
