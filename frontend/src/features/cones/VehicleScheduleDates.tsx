@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import type { ErpData, Vehicle } from '../../types'
 import { previewVehicleSchedule, type AppointmentAction } from '../../services/vehicleScheduleDates'
 
-export function VehicleScheduleDates({ data, vehicle, onSave }: {
-  data: ErpData; vehicle: Vehicle; onSave: (start: string, delivery: string, action?: AppointmentAction) => void
+export function VehicleScheduleDates({ data, vehicle, onSave, saving = false }: {
+  data: ErpData; vehicle: Vehicle; saving?: boolean; onSave: (start: string, delivery: string, action?: AppointmentAction) => void
 }) {
   const locked = Boolean(vehicle.appointmentConfirmed)
   const [start, setStart] = useState(vehicle.scheduledStartDate ?? '')
@@ -26,7 +26,7 @@ export function VehicleScheduleDates({ data, vehicle, onSave }: {
   const forecastConflict = locked && (!vehicle.calculatedDeliveryDate || vehicle.calculatedDeliveryDate > vehicle.requestedDeliveryDate)
   return <form aria-label={`Programmazione ${vehicle.plate}`} className="vehicle-schedule-dates" onSubmit={event => {
     event.preventDefault()
-    if (locked) return
+    if (locked || saving) return
     try {
       if (!start && !delivery) {
         onSave('', '')
@@ -42,11 +42,12 @@ export function VehicleScheduleDates({ data, vehicle, onSave }: {
           : `Date impostate · consegna a rischio. Prima fine lavori stimata ${date}.`)
     } catch (error) { setCompatible(null); setMessage(error instanceof Error ? error.message : 'Verifica non riuscita.') }
   }}>
-    <label>Inizio lavori<input type="date" disabled={locked} value={start} onChange={event => { setStart(event.target.value); clearResult() }} /></label>
-    <label>Consegna richiesta<input type="date" disabled={locked} value={delivery} min={start || undefined} onChange={event => { setDelivery(event.target.value); clearResult() }} /></label>
-    <button type="submit" disabled={locked}>Verifica e imposta date</button>
-    <button type="button" disabled={locked} onClick={() => { onSave('', ''); setStart(''); setDelivery(''); setCompatible(null); setMessage('Programmazione rimossa.') }}>Togli programmazione</button>
-    {locked ? <><p role="status">Appuntamento confermato · date bloccate</p><button type="button" onClick={() => { onSave(start, delivery, 'unlock'); clearResult() }}>Sblocca appuntamento</button></> : <button type="button" disabled={!start || !delivery} onClick={confirm}>Conferma appuntamento</button>}
+    <label>Inizio lavori<input type="date" disabled={locked || saving} value={start} onChange={event => { setStart(event.target.value); clearResult() }} /></label>
+    <label>Consegna richiesta<input type="date" disabled={locked || saving} value={delivery} min={start || undefined} onChange={event => { setDelivery(event.target.value); clearResult() }} /></label>
+    <button type="submit" disabled={locked || saving}>Verifica e imposta date</button>
+    <button type="button" disabled={locked || saving} onClick={() => { onSave('', ''); setStart(''); setDelivery(''); setCompatible(null); setMessage('Programmazione rimossa.') }}>Togli programmazione</button>
+    {locked ? <><p role="status">Appuntamento confermato · date bloccate</p><button type="button" disabled={saving} onClick={() => { onSave(start, delivery, 'unlock'); clearResult() }}>Sblocca appuntamento</button></> : <button type="button" disabled={saving || !start || !delivery} onClick={confirm}>Conferma appuntamento</button>}
+    {saving && <p role="status">Salvataggio in corso o da completare. Attendi la conferma dell’archivio prima di modificare le date.</p>}
     {forecastConflict && <p role="alert" style={{color:'var(--red)'}}>ATTENZIONE: consegna confermata a rischio o non stimabile. Le date dell’appuntamento restano bloccate.</p>}
     {message && <p role="status" style={{ color: compatible === true ? 'var(--green)' : compatible === false ? 'var(--red)' : undefined }}>{message}</p>}
   </form>
