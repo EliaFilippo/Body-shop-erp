@@ -5,18 +5,35 @@ const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>
 export function deliveredWorkPhases(job:RepairJob){
  return job.phases.filter(p=>p.name!=='Consegna'&&(!p.notRequired||(p.tabletWorkedSeconds??0)>0||p.operatorAssignments?.some(a=>a.endedAt&&a.workedMinutes>0)))
 }
-/** Reconcile the signed total with closed timers, which may include work recorded after signing. */
+function assignmentOverlaps(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number]) {
+ const startA=Date.parse(a.startedAt),startB=Date.parse(b.startedAt)
+ const endA=a.endedAt?Date.parse(a.endedAt):Infinity
+ const endB=b.endedAt?Date.parse(b.endedAt):Infinity
+ if([startA,startB,endA,endB].some(Number.isNaN))return true
+ return startA<endB&&startB<endA
+}
+
+/** Reconcile the signed tablet total with closed tablet timers and independent office work. */
 export function deliveredPhaseTime(phase: JobPhase) {
  const signedSeconds=phase.tabletWorkedSeconds
  const signed=valid(signedSeconds)
- const assignments=(phase.operatorAssignments??[]).filter(a=>!signed||a.id.startsWith('tablet:'))
- const closed=assignments.filter(a=>a.endedAt&&valid(a.workedMinutes))
- const closedSeconds=closed.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const workedSeconds=signed?Math.max(signedSeconds,closedSeconds):closedSeconds
- const allClosed=closed.length===assignments.length
- return {closed,workedSeconds,manual:!signed&&assignments.some(a=>!a.id.startsWith('tablet:')),
+ const assignments=phase.operatorAssignments??[]
+ const tablet=assignments.filter(a=>a.id.startsWith('tablet:'))
+ const closedTablet=tablet.filter(a=>a.endedAt&&valid(a.workedMinutes))
+ const tabletSeconds=closedTablet.reduce((sum,a)=>sum+a.workedMinutes*60,0)
+ const tabletTotal=signed?Math.max(signedSeconds,tabletSeconds):tabletSeconds
+ // Without attribution for the signed time an office entry could represent those same minutes.
+ const attributed=Math.abs(tabletTotal-tabletSeconds)<=0.5
+ const office=attributed?assignments.filter(a=>!a.id.startsWith('tablet:')&&!tablet.some(b=>
+  a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()&&assignmentOverlaps(a,b),
+ )):[]
+ const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
+ const closed=[...closedTablet,...closedOffice]
+ const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
+ const allClosed=closed.length===tablet.length+office.length
+ return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
-  assignmentsComplete:allClosed&&(signed?Math.abs(closedSeconds-workedSeconds)<=0.5:closed.length>0)}
+  assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
 }
 /** Productive person-time: a tablet signature already sums all staff on that phase. */
 export function deliveredJobReport(job:RepairJob){
