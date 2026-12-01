@@ -330,6 +330,7 @@ export function sortPlanningVehicles(vehicles: Vehicle[]) {
     const aBlocked = Boolean(a.blockReason) || a.partsStatus === 'Mancanti'
     const bBlocked = Boolean(b.blockReason) || b.partsStatus === 'Mancanti'
     return Number(aBlocked) - Number(bBlocked)
+      || Number(Boolean(b.appointmentConfirmed)) - Number(Boolean(a.appointmentConfirmed))
       || Number(Boolean(b.scheduledStartDate)) - Number(Boolean(a.scheduledStartDate))
       || Number(Boolean(b.planningPrecedence)) - Number(Boolean(a.planningPrecedence))
       || (a.requestedDeliveryDate || '9999-12-31').localeCompare(b.requestedDeliveryDate || '9999-12-31')
@@ -357,7 +358,7 @@ function allocate(
 ) {
   let remaining = remainingHours(vehicle)
   const assignments: PlannerAssignment[] = []
-  const start = [referenceDate, vehicle.presentInShop ? undefined : vehicle.plannedEntryDate, vehicle.manualPlanningDate, vehicle.scheduledStartDate].filter(Boolean).sort().at(-1) ?? referenceDate
+  const start = [referenceDate, vehicle.presentInShop ? undefined : vehicle.plannedEntryDate, vehicle.appointmentConfirmed ? undefined : vehicle.manualPlanningDate, vehicle.scheduledStartDate].filter(Boolean).sort().at(-1) ?? referenceDate
   let date = start
   for (let day = 0; day < maxDays && remaining > 0; day += 1, date = addDays(date, 1)) {
     const available = availableFor(date, settings, usage, protectedMode)
@@ -1083,14 +1084,17 @@ export function generateOperatorPrograms(data: ErpData, date = todayKey(), reaso
   const precedenceRank = ({ job, phase }: {job: RepairJob; phase: JobPhase}) => {
     if (!hasPrecedence) return 0
     if (phase.status === 'In lavorazione') return 0
-    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? '')?.scheduledStartDate ? 1 : 2
+    if (vehiclesById.get(job.vehicleId ?? '')?.appointmentConfirmed) return 1
+    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? '')?.scheduledStartDate ? 2 : 3
   }
   const candidates = openJobs
     .map((savedJob, arrivalIndex) => {
       const vehicle = vehiclesById.get(savedJob.vehicleId ?? '')
       if (!vehicle) return null
-      const job = !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate)
-        ? { ...savedJob, entryDate: effectiveDate } : savedJob
+      const job = vehicle.appointmentConfirmed && vehicle.scheduledStartDate
+        ? { ...savedJob, entryDate: vehicle.scheduledStartDate, expectedDeliveryDate: vehicle.requestedDeliveryDate }
+        : !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate)
+          ? { ...savedJob, entryDate: effectiveDate } : savedJob
       const normal = selectSchedulablePhase(job)
       const alternate = vehicle.presentInShop && normal?.phase.status !== 'In lavorazione'
         ? independentShopPhase(job, normal?.phase.id) : null

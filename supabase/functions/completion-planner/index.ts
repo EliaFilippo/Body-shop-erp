@@ -1076,12 +1076,13 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
   const precedenceRank = ({ job, phase }) => {
     if (!hasPrecedence) return 0;
     if (phase.status === "In lavorazione") return 0;
-    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? "")?.scheduledStartDate ? 1 : 2;
+    if (vehiclesById.get(job.vehicleId ?? "")?.appointmentConfirmed) return 1;
+    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? "")?.scheduledStartDate ? 2 : 3;
   };
   const candidates = openJobs.map((savedJob, arrivalIndex) => {
     const vehicle = vehiclesById.get(savedJob.vehicleId ?? "");
     if (!vehicle) return null;
-    const job = !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate) ? { ...savedJob, entryDate: effectiveDate } : savedJob;
+    const job = vehicle.appointmentConfirmed && vehicle.scheduledStartDate ? { ...savedJob, entryDate: vehicle.scheduledStartDate, expectedDeliveryDate: vehicle.requestedDeliveryDate } : !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate) ? { ...savedJob, entryDate: effectiveDate } : savedJob;
     const normal2 = selectSchedulablePhase(job);
     const alternate = vehicle.presentInShop && normal2?.phase.status !== "In lavorazione" ? independentShopPhase(job, normal2?.phase.id) : null;
     const plannedFloor = vehicle.scheduledStartDate ? `${vehicle.scheduledStartDate}T00:00:00.000Z` : "";

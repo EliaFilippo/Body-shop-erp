@@ -1417,7 +1417,7 @@ export function approveEstimateAndCreateJob(data: ErpData, estimateId: string): 
 				item.id === vehicle.id ? { ...item, presentInShop: approvedEstimate.presentInShop } : item),
 			jobs: (nextData.jobs ?? []).map((item) => item.id === job.id ? {
 				...item,
-				expectedDeliveryDate: approvedEstimate.requestedDeliveryDate || vehicle.requestedDeliveryDate || item.expectedDeliveryDate,
+				expectedDeliveryDate: vehicle.appointmentConfirmed ? vehicle.requestedDeliveryDate : approvedEstimate.requestedDeliveryDate || vehicle.requestedDeliveryDate || item.expectedDeliveryDate,
 				coneNumber: vehicle.coneNumber,
 			} : item),
 		})
@@ -1755,7 +1755,7 @@ export function syncJobsWithVehicles(data: ErpData): ErpData {
 			...vehicle,
 			priority: job.priority,
 			planningPrecedence: job.planningPrecedence || undefined,
-			requestedDeliveryDate: job.expectedDeliveryDate || vehicle.requestedDeliveryDate,
+			requestedDeliveryDate: vehicle.appointmentConfirmed ? vehicle.requestedDeliveryDate : job.expectedDeliveryDate || vehicle.requestedDeliveryDate,
 			manualPlanningDate: job.entryDate || vehicle.manualPlanningDate,
 			estimatedHours: Math.max(0, Math.round((plannedMinutes / 60) * 100) / 100),
 			workedHours: resetWorkedHours ? 0 : vehicle.workedHours,
@@ -1830,7 +1830,7 @@ export function syncOperationalStateFromJobs(data: ErpData): ErpData {
 		return {
 			...vehicle,
 			priority: linkedJob.priority,
-			requestedDeliveryDate: linkedJob.expectedDeliveryDate || vehicle.requestedDeliveryDate,
+			requestedDeliveryDate: vehicle.appointmentConfirmed ? vehicle.requestedDeliveryDate : linkedJob.expectedDeliveryDate || vehicle.requestedDeliveryDate,
 			manualPlanningDate: linkedJob.entryDate || vehicle.manualPlanningDate,
 			blockReason: reason,
 			assignedEmployees: nextAssigned,

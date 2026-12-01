@@ -1,9 +1,11 @@
 \set ON_ERROR_STOP on
 \ir ../migrations/20261030071151_completion_planning_inputs.sql
+\ir ../migrations/20261201101500_confirmed_appointment_planning_input.sql
 begin;
 do $$declare base jsonb;progress jsonb;begin
  base:='{"plannerSettings":{},"vehicles":[{"id":"v","status":"Accettata","workedHours":0}],"jobs":[{"id":"j","status":"Pianificata","phases":[{"id":"p","name":"Lattoneria","estimatedMinutes":60,"status":"Da fare","operatorAssignments":[]}]}]}';
  progress:=jsonb_set(jsonb_set(jsonb_set(jsonb_set(base,'{vehicles,0,workedHours}','1'),'{vehicles,0,status}','"In lavorazione"'),'{jobs,0,status}','"In lavorazione"'),'{jobs,0,phases,0,operatorAssignments}','[{"id":"tablet:a","operatorName":"A","activityStatus":"Concluso","workedMinutes":50}]');
+ if production_completion_input_hash(base)=production_completion_input_hash(jsonb_set(base,'{vehicles,0,appointmentConfirmed}','true')) then raise exception 'Appointment confirmation ignored';end if;
  if production_completion_input_hash(base)<>production_completion_input_hash(progress) then raise exception 'Timer polling would replan';end if;
  if production_completion_input_hash(base)=production_completion_input_hash(jsonb_set(base,'{jobs,0,phases,0,estimatedMinutes}','120')) then raise exception 'Changed allowance ignored';end if;
  if production_completion_input_hash(base)=production_completion_input_hash(jsonb_set(base,'{jobs,0,status}','"Consegnata"')) then raise exception 'Delivery ignored';end if;

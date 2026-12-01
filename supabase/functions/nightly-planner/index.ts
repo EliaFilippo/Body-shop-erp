@@ -765,7 +765,7 @@ function sortPlanningVehicles(vehicles) {
   return [...vehicles].sort((a, b) => {
     const aBlocked = Boolean(a.blockReason) || a.partsStatus === "Mancanti";
     const bBlocked = Boolean(b.blockReason) || b.partsStatus === "Mancanti";
-    return Number(aBlocked) - Number(bBlocked) || Number(Boolean(b.scheduledStartDate)) - Number(Boolean(a.scheduledStartDate)) || Number(Boolean(b.planningPrecedence)) - Number(Boolean(a.planningPrecedence)) || (a.requestedDeliveryDate || "9999-12-31").localeCompare(b.requestedDeliveryDate || "9999-12-31") || b.expectedMargin - a.expectedMargin || a.createdAt.localeCompare(b.createdAt) || (a.plannedEntryDate || a.createdAt).localeCompare(b.plannedEntryDate || b.createdAt) || (a.manualPlanningDate || "9999-12-31").localeCompare(b.manualPlanningDate || "9999-12-31") || a.createdAt.localeCompare(b.createdAt);
+    return Number(aBlocked) - Number(bBlocked) || Number(Boolean(b.appointmentConfirmed)) - Number(Boolean(a.appointmentConfirmed)) || Number(Boolean(b.scheduledStartDate)) - Number(Boolean(a.scheduledStartDate)) || Number(Boolean(b.planningPrecedence)) - Number(Boolean(a.planningPrecedence)) || (a.requestedDeliveryDate || "9999-12-31").localeCompare(b.requestedDeliveryDate || "9999-12-31") || b.expectedMargin - a.expectedMargin || a.createdAt.localeCompare(b.createdAt) || (a.plannedEntryDate || a.createdAt).localeCompare(b.plannedEntryDate || b.createdAt) || (a.manualPlanningDate || "9999-12-31").localeCompare(b.manualPlanningDate || "9999-12-31") || a.createdAt.localeCompare(b.createdAt);
   });
 }
 function availableFor(date, settings, usage, protectedMode) {
@@ -776,7 +776,7 @@ function availableFor(date, settings, usage, protectedMode) {
 function allocate(vehicle, settings, usage, protectedMode, referenceDate, maxDays = 730) {
   let remaining = remainingHours(vehicle);
   const assignments = [];
-  const start = [referenceDate, vehicle.presentInShop ? void 0 : vehicle.plannedEntryDate, vehicle.manualPlanningDate, vehicle.scheduledStartDate].filter(Boolean).sort().at(-1) ?? referenceDate;
+  const start = [referenceDate, vehicle.presentInShop ? void 0 : vehicle.plannedEntryDate, vehicle.appointmentConfirmed ? void 0 : vehicle.manualPlanningDate, vehicle.scheduledStartDate].filter(Boolean).sort().at(-1) ?? referenceDate;
   let date = start;
   for (let day = 0; day < maxDays && remaining > 0; day += 1, date = addDays2(date, 1)) {
     const available = availableFor(date, settings, usage, protectedMode);
@@ -1160,12 +1160,13 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
   const precedenceRank = ({ job, phase }) => {
     if (!hasPrecedence) return 0;
     if (phase.status === "In lavorazione") return 0;
-    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? "")?.scheduledStartDate ? 1 : 2;
+    if (vehiclesById.get(job.vehicleId ?? "")?.appointmentConfirmed) return 1;
+    return job.planningPrecedence || vehiclesById.get(job.vehicleId ?? "")?.scheduledStartDate ? 2 : 3;
   };
   const candidates = openJobs.map((savedJob, arrivalIndex) => {
     const vehicle = vehiclesById.get(savedJob.vehicleId ?? "");
     if (!vehicle) return null;
-    const job = !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate) ? { ...savedJob, entryDate: effectiveDate } : savedJob;
+    const job = vehicle.appointmentConfirmed && vehicle.scheduledStartDate ? { ...savedJob, entryDate: vehicle.scheduledStartDate, expectedDeliveryDate: vehicle.requestedDeliveryDate } : !vehicle.scheduledStartDate && vehicle.presentInShop && (!savedJob.entryDate || savedJob.entryDate > effectiveDate) ? { ...savedJob, entryDate: effectiveDate } : savedJob;
     const normal2 = selectSchedulablePhase(job);
     const alternate = vehicle.presentInShop && normal2?.phase.status !== "In lavorazione" ? independentShopPhase(job, normal2?.phase.id) : null;
     const plannedFloor = vehicle.scheduledStartDate ? `${vehicle.scheduledStartDate}T00:00:00.000Z` : "";
