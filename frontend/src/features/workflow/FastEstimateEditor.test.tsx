@@ -1,4 +1,4 @@
-import { fireEvent,render,screen } from '@testing-library/react'
+import { fireEvent,render,screen,within } from '@testing-library/react'
 import { describe,it,expect,vi } from 'vitest'
 import { emptyData } from '../../services/erp'
 import { downloadEstimatePdf,estimatePdfFile } from '../../services/estimatePdf'
@@ -33,6 +33,45 @@ describe('percorso fast in ufficio',()=>{
   expect(edited.estimates).toHaveLength(1)
   expect(edited.quotes).toHaveLength(1)
   expect(edited.estimates[0]).toMatchObject({id:original.id,number:original.number,source:'fast',requestedDeliveryDate:'2027-12-20'})
+ })
+ it('riapre le ore manuali decimali, le conserva nel ricalcolo e ripristina il valore automatico',()=>{
+  const data=structuredClone(emptyData)
+  data.customers=[{id:'c',name:'Mario Rossi',phone:'333',type:'Privato',email:'',taxId:'',address:'',createdAt:''}]
+  const done=vi.fn()
+  const {unmount}=render(<FastEstimateEditor data={data} onDone={done} onCancel={()=>{}}/>)
+  fireEvent.change(screen.getByLabelText('Targa'),{target:{value:'AB123CD'}})
+  fireEvent.change(screen.getByLabelText('Cliente'),{target:{value:'c'}})
+  fireEvent.change(screen.getByLabelText('Pannello'),{target:{value:'porta-ant-sx'}})
+  fireEvent.click(screen.getByRole('button',{name:/^Porta anteriore SX ·/}))
+  const summary=()=>screen.getByRole('region',{name:'Riepilogo ore'})
+  const edit=(label:string,value:string)=>{
+   const card=within(summary()).getByText(new RegExp('^'+label+' ·')).closest('details')!
+   if(!card.open)fireEvent.click(card.querySelector('summary')!)
+   fireEvent.change(within(card).getByLabelText('Ore '+label),{target:{value}})
+  }
+  expect(summary()).toHaveTextContent('Totale ore · 3,00 h')
+  edit('SR','1,25')
+  edit('VE','0,75')
+  expect(summary()).toHaveTextContent('60 min da ripartire tra P e VE')
+  expect(summary()).toHaveTextContent('Totale ore · 3,25 h')
+  edit('P','0')
+  expect(summary()).not.toHaveTextContent('da ripartire')
+  expect(summary()).toHaveTextContent('Totale ore · 3,00 h')
+  fireEvent.click(screen.getByRole('button',{name:'Salva preventivo fast'}))
+  expect(done).toHaveBeenCalledOnce()
+  const saved=done.mock.calls[0][0]
+  expect(saved.estimates[0]).toMatchObject({fastHourOverrides:{sr:1.25,ve:0.75,p:0},fastHoursTotal:3})
+  unmount()
+  done.mockClear()
+  render(<FastEstimateEditor data={saved} initial={saved.estimates[0]} onDone={done} onCancel={()=>{}}/>)
+  expect(summary()).toHaveTextContent('SR · 1,25 h · Manuale')
+  expect(summary()).toHaveTextContent('P · 0,00 h · Manuale')
+  fireEvent.click(screen.getByLabelText(/Includi lavaggio esterno/))
+  expect(summary()).toHaveTextContent('Lav · 0,42 h')
+  expect(summary()).toHaveTextContent('VE · 0,75 h · Manuale')
+  edit('SR','')
+  fireEvent.click(screen.getByRole('button',{name:'Salva preventivo fast'}))
+  expect(done.mock.calls[0][0].estimates[0].fastHourOverrides).toEqual({ve:0.75,p:0})
  })
  it('solo la spunta cliente confermato abilita la creazione della commessa',()=>{
   const data=structuredClone(emptyData)

@@ -1,15 +1,17 @@
 import { toRomePlanningClock } from './romePlanningClock'
 import { StationAvailabilityError } from './paintStations'
 import { expectedPaymentDate } from './paymentTerms'
-import type { AcceptanceQuote, ErpData, EstimateDocument, EstimateLine, EstimatePaymentTerms } from '../types'
+import type { AcceptanceQuote, ErpData, EstimateDocument, EstimateLine, EstimatePaymentTerms, FastHourOverrides } from '../types'
 import { addVehicle, createCustomer, normalizePlate } from './erp'
 import { acceptanceEstimateLines, damageQuoteError } from './damageQuote'
 import { approveEstimateAndCreateJob, createEstimate, updateEstimate } from './workflow'
 import { createQuoteDocument } from './documents'
+import { fastEstimateHours, summarizeFastEstimateHours } from './fastEstimateHours'
 import { recalculateOperatorPrograms, simulateEstimateProductionForecast } from './planner'
 
 export interface FastEstimateInput {
  estimateId?:string
+ hourOverrides?: FastHourOverrides
  plate:string
  customerId?:string
  newCustomer?:{name:string;phone:string}
@@ -67,8 +69,15 @@ export function createFastEstimate(data:ErpData,input:FastEstimateInput,at=new D
  }
  const fields={presentInShop:input.presentInShop??current?.presentInShop,customerId:customer.id,vehicleId:vehicle.id,plate,companyName:customer.name,contactName:customer.name,date:current?.date??today,planningPrecedence,requestedDeliveryDate:input.requestedDeliveryDate||'',notes:input.notes||'',lines,selectedPhases,productionForecast,paymentTerms:input.paymentTerms?{...input.paymentTerms,expectedCollectionDate:expectedPaymentDate(input.paymentTerms,input.requestedDeliveryDate)}:undefined}
  next=current ? updateEstimate(next,current.id,{...fields,source:'fast',lines:lines as EstimateLine[]}) : createEstimate(next,fields)
- const estimate=current ? next.estimates!.find(item=>item.id===current.id)! : {...next.estimates![0],source:'fast' as const}
- if(!current)next={...next,estimates:[estimate,...next.estimates!.slice(1)]}
+ const saved = current ? next.estimates!.find(item=>item.id===current.id)! : next.estimates![0]
+ const fastHourOverrides = input.hourOverrides ?? current?.fastHourOverrides
+ if (Object.values(fastHourOverrides ?? {}).some(hours => !Number.isFinite(hours) || hours < 0)) {
+  throw new Error('Inserisci ore valide per il riepilogo.')
+ }
+ const washMinutes = selectedPhases.includes('Lavaggio esterno') ? next.plannerSettings.eliasExteriorWashMinutes ?? 25 : 0
+ const { total: fastHoursTotal } = summarizeFastEstimateHours(fastEstimateHours(saved.lines, washMinutes), fastHourOverrides ?? {})
+ const estimate: EstimateDocument = { ...saved, source: 'fast', fastHourOverrides, fastHoursTotal }
+ next = { ...next, estimates: next.estimates!.map(item => item.id === estimate.id ? estimate : item) }
  if(!current)next=createQuoteDocument(next,{customerId:customer.id,vehicleId:vehicle.id,estimateId:estimate.id,paymentTerms:estimate.paymentTerms,status:'bozza',notes:input.notes||'',lines:estimate.lines.map(line=>({description:line.description,quantity:line.quantity,unitPrice:line.unitPrice,vatRate:line.vatRate,discountRate:line.quantity * line.unitPrice > 0 ? line.discount / (line.quantity * line.unitPrice) * 100 : 0}))})
  if(input.confirmed){
   next=approveEstimateAndCreateJob(next,estimate.id)
