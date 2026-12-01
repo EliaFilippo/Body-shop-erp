@@ -33,7 +33,7 @@ describe('lavorazioni facoltative per singolo pezzo',()=>{
   const {data,line}=setup()
   const without=setOptionalPanelPhase(setOptionalPanelPhase(line,'sr',false,data.plannerSettings),'lc',false,data.plannerSettings)
   const whole={id:'vettura-intera',name:'Vettura intera / interni'}
-  const [polish]=chooseEliasPrice(data.plannerSettings,[],whole,entry('lucidatura-totale'),150,22,'lieve',60)
+  const [polish]=chooseEliasPrice(data.plannerSettings,[],whole,entry('lucidatura-totale'),160,22,'lieve',60)
   expect(optionalPanelPhases(polish,data.plannerSettings)).toEqual([])
   const make=(lines:typeof line[])=>{
    const estimated=createEstimate(data,{customerId:'c',plate:'TEST123',companyName:'',contactName:'',date:'2026-10-18',notes:'',selectedPhases:[],lines})
@@ -45,7 +45,7 @@ describe('lavorazioni facoltative per singolo pezzo',()=>{
   expect(only.phases.find(p=>p.name==='Lucidatura')!.notRequired).toBe(true)
   const all=make([without,polish])
   expect(all.phases.find(p=>p.name==='Lucidatura')!.estimatedMinutes).toBe(120)
-  expect(all.taxableAmount).toBe(300)
+  expect(all.taxableAmount).toBe(310)
  })
  it('ricarica le scelte memorizzate e ripristina il tempo originale quando riattivate',async()=>{
   const {data,line}=setup()

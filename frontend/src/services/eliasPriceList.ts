@@ -35,7 +35,7 @@ const ELIAS_PRICE_SOURCE: EliasPriceEntry[] = [
   { id: 'portellone', name: 'Portellone posteriore', panels: ['tailgate'], prices: [150], family: 'finitura', phase: 'Verniciatura' },
   { id: 'profili-paraurti', name: 'Profili/spoiler paraurti', panels: ['bumper-trim'], prices: [65], family: 'finitura', phase: 'Verniciatura' },
   { id: 'paraurti-posteriore', name: 'Paraurti posteriore', panels: ['rear-bumper'], prices: [150], family: 'finitura', phase: 'Verniciatura' },
-  { id: 'lucidatura-totale', name: 'Lucidatura totale', panels: ['whole'], prices: [150, 200], family: 'lucidatura', phase: 'Lucidatura' },
+  { id: 'lucidatura-totale', name: 'Lucidatura totale', panels: ['whole'], prices: [160, 200], family: 'lucidatura', phase: 'Lucidatura' },
   { id: 'lucidatura-fiancate', name: 'Lucidatura fiancate + ritocchi', panels: ['whole'], prices: [80], family: 'lucidatura', phase: 'Lucidatura' },
   { id: 'ritocchi', name: 'Ritocchi', panels: ['whole', 'front-bumper', 'rear-bumper', 'hood', 'wing', 'mirror', 'door', 'sill', 'roof', 'pillar', 'tailgate'], prices: [15], family: 'ritocchi', phase: 'Verniciatura' },
   { id: 'lucidatura-faro', name: 'Lucidatura faro', panels: ['headlight'], prices: [35], family: 'lucidatura', phase: 'Lucidatura' },
