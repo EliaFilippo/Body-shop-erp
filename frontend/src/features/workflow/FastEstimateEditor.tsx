@@ -146,7 +146,7 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
    </section>
    <button type="button" className="secondary" onClick={addManualLine}>+ Aggiungi lavorazione manuale</button>
    {lines.map((line,index)=><section className="panel" key={line.id} ref={element=>{if(element)lineElements.current.set(line.id,element);else lineElements.current.delete(line.id)}}><strong>Riga {index+1} · {line.manualFastLine?'Lavorazione manuale':line.standardWorkName}</strong><p>{line.estimatedMinutes||0} min · {euro(line.unitPrice)} IVA esclusa</p>
-    <label>Descrizione riga {index+1}<input required value={damageLineDescription(line)} onChange={e=>setLines(lines.map(item=>item.id===line.id?{...item,customerDescription:e.target.value}:item))}/></label>
+    <label>Descrizione riga {index+1}<input required value={line.customerDescription ?? damageLineDescription(line)} onChange={e=>setLines(lines.map(item=>item.id===line.id?{...item,customerDescription:e.target.value}:item))}/></label>
     {line.manualFastLine&&<section aria-label={`Tempi lavorazione riga ${index+1}`}>
      {manualTimes(line).map((time,timeIndex)=><div className="form-grid" key={timeIndex}>
       <label>{timeIndex===0?`Fase riga ${index+1}`:`Fase ${timeIndex+1} riga ${index+1}`}<select required={Boolean(time.phase||time.minutes||manualTimes(line).length===1)} aria-invalid={Boolean(!time.phase&&time.minutes)} value={time.phase} onChange={e=>updateManualTimes(line,manualTimes(line).map((item,i)=>i===timeIndex?{...item,phase:e.target.value}:item))}><option value="">Scegli fase</option>{WORK_CYCLE.filter(phase=>phase!=='Consegna').map(phase=><option key={phase} value={phase}>{phaseDisplayName(phase)}</option>)}</select></label>
