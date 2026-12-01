@@ -379,7 +379,8 @@ it('lets an operator select a phase manually before its suggested time',async()=
   if(name==='production_manual_start')return null
   return {companyId:'c1',serverNow,role:'production',operatorName:'Davide',manualSelection:true,members:[],
    program:[{id:'early-phase:test',jobId:'early',plate:'EARLY',phaseId:'polish',phaseName:'Lucidatura',
-    startAt:'2026-10-28T09:00:00Z',endAt:'2026-10-28T10:00:00Z',ready:true,panels:[]}],
+    startAt:'2026-10-28T09:00:00Z',endAt:'2026-10-28T10:00:00Z',ready:true,panels:[]},
+   {id:'future',jobId:'early',plate:'FUTURE',phaseId:'polish',phaseName:'Lucidatura',startAt:'2026-10-28T23:00:00Z',endAt:'2026-10-29T00:00:00Z',ready:true,panels:[]}],
    jobs:[{jobId:'early',plate:'EARLY',number:'1',manualStartAllowed:true,remainingSeconds:900,
     remainingPercent:100,activeCount:0,ownStatus:null,operators:[],
     phases:[{id:'polish',name:'Lucidatura',status:'Da fare',automaticAllowed:false,canComplete:false}]}]}
@@ -387,6 +388,7 @@ it('lets an operator select a phase manually before its suggested time',async()=
  render(<LiveProductionPage/>)
  const start=await screen.findByRole('button',{name:'Avvia manualmente'})
  expect(start).toBeEnabled()
+ expect(screen.queryByText(/FUTURE/)).not.toBeInTheDocument()
  fireEvent.click(screen.getByRole('link',{name:'Apri vettura e fase'}))
  expect(start).toBeDisabled()
  fireEvent.click(screen.getByRole('button',{name:'Mostra tutte le fasi su EARLY'}))

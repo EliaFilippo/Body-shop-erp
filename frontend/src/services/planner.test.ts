@@ -1718,3 +1718,17 @@ describe('date esplicite dalla gestione coni', () => {
     expect(tasks[0].vehicleId).toBe('v2')
   })
 })
+
+it('dà precedenza all’appuntamento confermato senza anticiparlo o cambiare le date', () => {
+  const data = makeProgramData()
+  data.plannerSettings = { ...structuredClone(emptyData.plannerSettings), workingDays:[1,2,3,4,5], weeklyWorkSchedule: [], efficiencyPercent:100, safetyMarginPercent:0, absences:[], holidays:[], closures:[], manualOperatorDays:[], operators:[{id:'op-1',name:'Filippo',active:true,dailyHours:8,skills:['smontaggio','lattoneria','rimontaggio']}] }
+  for (const job of data.jobs!) for (const phase of job.phases) phase.status = 'Da fare'
+  data.vehicles[0].scheduledStartDate = '2026-07-28'
+  Object.assign(data.vehicles[1], {scheduledStartDate:'2026-07-28',requestedDeliveryDate:'2026-07-28',appointmentConfirmed:true})
+  const before = JSON.stringify(data.vehicles)
+  const result = generateOperatorPrograms(data, '2026-07-27', 'Appuntamento', '2026-07-27T08:00:00.000Z')
+  const tasks = result.programs.flatMap(program => program.tasks).sort((a,b) => a.startAt.localeCompare(b.startAt))
+  expect(tasks[0]?.vehicleId).toBe('v2')
+  expect(tasks.filter(task => task.vehicleId==='v2').every(task => task.startAt.slice(0,10)>='2026-07-28')).toBe(true)
+  expect(JSON.stringify(data.vehicles)).toBe(before)
+})

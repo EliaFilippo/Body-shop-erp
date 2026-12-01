@@ -12,3 +12,16 @@ it('salva entrambe le date senza cambiare lo stato o la presenza della vettura',
  expect(()=>setVehicleScheduleDates(data,'v','2026-11-20','2026-11-19')).toThrow('consegna')
  expect(setVehicleScheduleDates(next,'v','','').vehicles[0].scheduledStartDate).toBeUndefined()
 })
+
+it('conferma e sblocca esplicitamente senza spostare le date',()=>{
+ const data=structuredClone(emptyData)
+ data.vehicles=[{id:'v',status:'in-lavorazione',requestedDeliveryDate:''} as Vehicle]
+ const confirmed=setVehicleScheduleDates(data,'v','2026-12-02','2026-12-02','confirm')
+ expect(confirmed.vehicles[0]).toMatchObject({appointmentConfirmed:true,scheduledStartDate:'2026-12-02',requestedDeliveryDate:'2026-12-02'})
+ expect(()=>setVehicleScheduleDates(confirmed,'v','2026-12-10','2026-12-10')).toThrow('Sblocca')
+ expect(()=>setVehicleScheduleDates(confirmed,'v','','')).toThrow('Sblocca')
+ const unlocked=setVehicleScheduleDates(confirmed,'v','','','unlock')
+ expect(unlocked.vehicles[0]).toMatchObject({appointmentConfirmed:false,scheduledStartDate:'2026-12-02',requestedDeliveryDate:'2026-12-02'})
+ expect(setVehicleScheduleDates(unlocked,'v','','').vehicles[0].scheduledStartDate).toBeUndefined()
+ expect(()=>setVehicleScheduleDates(data,'v','','','confirm')).toThrow('entrambe')
+})

@@ -307,7 +307,7 @@ export function updateVehicle(
   return {
     ...data,
     vehicles: data.vehicles.map((vehicle) =>
-      vehicle.id === vehicleId ? { ...vehicle, ...input, status: current.status, plate, vin } : vehicle,
+      vehicle.id === vehicleId ? { ...vehicle, ...input, ...(current.appointmentConfirmed ? { appointmentConfirmed: true, scheduledStartDate: current.scheduledStartDate, requestedDeliveryDate: current.requestedDeliveryDate } : {}), status: current.status, plate, vin } : vehicle,
     ),
   }
 }

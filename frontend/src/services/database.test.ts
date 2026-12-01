@@ -873,6 +873,20 @@ describe('integrita sorgente dati unica', () => {
     expect(afterTabB.plannerSettings.monthlyRevenueGoal).toBe(47000)
   })
 
+  it('non sovrascrive un appuntamento confermato da una scheda obsoleta', async () => {
+    const base = structuredClone(data)
+    base.vehicles = [buildVehicle('appointment')]
+    await saveDatabase(base)
+    const tabA = await loadDatabase()
+    const tabB = await loadDatabase()
+    Object.assign(tabA.vehicles[0], {appointmentConfirmed:true, scheduledStartDate:'2026-12-02',requestedDeliveryDate:'2026-12-03'})
+    await saveDatabase(tabA)
+    tabB.plannerSettings.monthlyRevenueGoal = 47000
+    await expect(saveDatabase(tabB)).rejects.toThrow('appuntamento')
+    const reloaded = await loadDatabase()
+    expect(reloaded.vehicles[0]).toMatchObject({appointmentConfirmed:true, scheduledStartDate:'2026-12-02',requestedDeliveryDate:'2026-12-03'})
+  })
+
   it('cross-tab stale save -> nessuna perdita dati su nuova commessa', async () => {
     const base = structuredClone(data)
     base.vehicles = [buildVehicle('vehicle-job')]
