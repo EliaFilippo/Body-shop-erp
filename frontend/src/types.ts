@@ -292,6 +292,7 @@ export interface Vehicle {
   entryDate?: string
   estimatedHours: number
   workedHours: number
+  appointmentConfirmed?: boolean
   scheduledStartDate?: string
   plannedEntryDate: string
   requestedDeliveryDate: string
