@@ -169,7 +169,8 @@ export function LiveProductionPage() {
 
   const stale = performance.now() - lastSample.current > 20000
   const romeDay = (value: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
-  const todayProgram = (feed?.program ?? []).filter(task => Number.isFinite(Date.parse(task.startAt)) && romeDay(task.startAt) === romeDay(new Date().toISOString()))
+  const programDay = romeDay(feed?.serverNow && Number.isFinite(Date.parse(feed.serverNow)) ? feed.serverNow : new Date().toISOString())
+  const todayProgram = (feed?.program ?? []).filter(task => Number.isFinite(Date.parse(task.startAt)) && romeDay(task.startAt) === programDay)
   const ownRunning = feed?.jobs.find(j => j.ownStatus === 'running')
 
   const timeAlert = liveTimeAlert(feed, (performance.now() - lastSample.current) / 1000, stale)
