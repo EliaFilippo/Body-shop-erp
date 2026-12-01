@@ -6,6 +6,16 @@ vi.mock('../../services/estimatePdf',()=>({estimatePdfFile:vi.fn(()=>new File(['
 import { isFastEstimateDraft } from '../../services/fastEstimate'
 import { FastEstimateEditor } from './FastEstimateEditor'
 describe('percorso fast in ufficio',()=>{
+ it('elenca le lavorazioni in ordine alfabetico e permette di aggiungere Ritocchi',()=>{
+  const done=vi.fn()
+  render(<FastEstimateEditor data={structuredClone(emptyData)} onDone={done} onCancel={()=>{}}/>)
+  fireEvent.change(screen.getByLabelText('Pannello'),{target:{value:'vettura-intera'}})
+  const choices=screen.getAllByRole('button',{name:/ · (.*€|Inserisci tempo e prezzo)/})
+  const names=choices.map(button=>button.textContent!.split(' · ')[0])
+  expect(names).toEqual([...names].sort((a,b)=>a.localeCompare(b,'it')))
+  fireEvent.click(screen.getByRole('button',{name:/^Ritocchi ·/}))
+  expect(screen.getByLabelText('Descrizione riga 1')).toHaveValue('Ritocchi (lieve) · materiali inclusi')
+ })
  it('bastano targa, cliente, pezzo e lavorazione per salvare un preventivo',()=>{
   const data=structuredClone(emptyData)
   data.customers=[{id:'c',name:'Mario Rossi',phone:'333',type:'Privato',email:'',taxId:'',address:'',createdAt:''}]

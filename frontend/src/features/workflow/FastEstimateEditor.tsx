@@ -55,7 +55,8 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
  const terms:EstimatePaymentTerms=termsOverride??{method:recipient?.usualPaymentMethod??'Bonifico',days:recipient?.paymentDays??0,endOfMonth:Boolean(recipient?.endOfMonth),expectedInvoiceDate:'',atDelivery:!recipient}
  const targetPhone=whatsappPhone??(recipient?.phone||phone)
  const panel=QUOTE_PANELS.find(p=>p.id===panelId)
- const choices=panel?eliasPricesForPanel(panel.id,panel.name,data.plannerSettings):[]
+ const choices=panel?eliasPricesForPanel(panel.id,panel.name,data.plannerSettings)
+  .sort((a,b)=>a.name.localeCompare(b.name,'it')):[]
  const discountPercent = Number(discountInput.trim().replace(',', '.'))
  const invalidDiscount = !Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 100
  const subtotal = lines.reduce((sum, line) => sum + line.unitPrice, 0)
