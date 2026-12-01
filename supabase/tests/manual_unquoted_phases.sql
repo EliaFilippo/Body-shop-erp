@@ -55,7 +55,7 @@ update production_live_segments set started_at=started_at-interval '2 minutes' w
 do $$begin
  if not exists(select 1 from production_time_facts('70000000-0000-0000-0000-000000000007') where job_id='extra-legacy' and label='Lucidatura' and spent_seconds>=120 and assigned_seconds=0 and not completed) then raise exception 'Extra time missing from phase report';end if;
 end $$;
--- Legacy jobs with no original phase still use all physical post stations.
+-- Manual extra phases do not reserve virtual stations; technical drying remains enforced.
 update erp_snapshots set payload=jsonb_set(payload,'{jobs}',payload->'jobs'||(
  select jsonb_agg(jsonb_build_object('id','extra-station'||n,'status','Pianificata','phases','[]'::jsonb)) from generate_series(1,6)n))
 where company_id='70000000-0000-0000-0000-000000000007';
@@ -65,10 +65,9 @@ select '70000000-0000-0000-0000-000000000007','extra-station'||n,'EXTRA'||n,'EXT
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station1','manual-phase:wash-exterior');
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station1','pause');
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000003';
+select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station2','manual-phase:wash-exterior');
 do $$begin
- begin
-  perform production_manual_start('70000000-0000-0000-0000-000000000007','extra-station2','manual-phase:wash-exterior');raise exception 'Extra wash capacity bypass';
- exception when raise_exception then if sqlerrm not like 'La sola postazione%' then raise;end if;end;
+ if not exists(select 1 from production_live_segments where company_id='70000000-0000-0000-0000-000000000007' and job_id='extra-station2' and manual_start and ended_at is null) then raise exception 'Manual extra station start missing';end if;
 end $$;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station1','finish');
@@ -78,11 +77,11 @@ set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station3','manual-phase:painting');
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station4','manual-phase:painting');
 select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station5','manual-phase:painting');
+select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station6','manual-phase:painting');
 do $$begin
- begin
-  perform production_manual_start('70000000-0000-0000-0000-000000000007','extra-station6','manual-phase:painting');raise exception 'Extra paint capacity bypass';
- exception when raise_exception then if sqlerrm not like 'Le 3 postazioni%' then raise;end if;end;
+ if not exists(select 1 from production_live_segments where company_id='70000000-0000-0000-0000-000000000007' and job_id='extra-station6' and manual_start and ended_at is null) then raise exception 'Manual extra station start missing';end if;
 end $$;
+select production_manual_start('70000000-0000-0000-0000-000000000007','extra-station5','manual-phase:painting');
 select production_timer_action('70000000-0000-0000-0000-000000000007','extra-station5','finish');
 do $$begin
  begin

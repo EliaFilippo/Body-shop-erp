@@ -159,6 +159,9 @@ it('permette più tempi sotto lo stesso prezzo nella riga manuale',()=>{
 })
 
 it('mostra il confronto economico prima della conferma e lo aggiorna cambiando prezzo e tempi',()=>{
+ vi.useFakeTimers({toFake:['Date']})
+ try {
+  vi.setSystemTime(new Date('2026-11-02T06:00:00.000Z'))
  const data=structuredClone(emptyData)
  data.plannerSettings.monthlyRevenueGoal=25000
  data.plannerSettings.monthlyMarginGoal=16000
@@ -182,6 +185,9 @@ it('mostra il confronto economico prima della conferma e lo aggiorna cambiando p
  fireEvent.change(screen.getByLabelText('Minuti riga 1'),{target:{value:'5'}})
  expect(preview).toHaveTextContent('SOPRA L’OBIETTIVO ORARIO')
  expect(done).not.toHaveBeenCalled()
+ } finally {
+  vi.useRealTimers()
+ }
 })
 
 it('ignora una fase aggiuntiva intatta, mostra ore e tariffa dal listino e conferma senza costi suddivisi per categoria',()=>{
