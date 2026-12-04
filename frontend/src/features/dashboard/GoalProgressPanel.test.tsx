@@ -3,13 +3,16 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { GoalProgressPanel } from './GoalProgressPanel'
 import { emptyData } from '../../services/erp'
+import { monthlyMarginLedger } from '../../services/monthlyMarginLedger'
 
 vi.mock('../../services/goalProgress', async importOriginal => {
   const original = await importOriginal<typeof import('../../services/goalProgress')>()
   return {
     ...original,
     calculateGoalProgress: () => [{ label: 'Oggi', goal: 694.14, done: 885.68, gap: 0,
-      hasMargin: true, provisional: true, incomplete: false }],
+      hasMargin: true, provisional: true, incomplete: false },
+      { label: 'Settimana', goal: 100, done: 30, gap: 70, hasMargin: true, provisional: false, incomplete: false },
+      { label: 'Mese', goal: 100, done: 30, gap: 70, hasMargin: true, provisional: false, incomplete: false }],
   }
 })
 vi.mock('../../services/marginTargetRate', () => ({ marginTargetRate: () => null }))
@@ -24,4 +27,27 @@ it('spiega lo zero storico con obiettivo base e margine provvisorio senza confer
   expect(screen.getByText('Stima sopra o pari all’obiettivo · da confermare')).toBeTruthy()
   expect(screen.queryByText('Obiettivo raggiunto')).toBeNull()
   expect(screen.getByRole('progressbar').style.background).toBe('rgb(169, 105, 24)')
+})
+
+const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format(new Date()).slice(0, 7)
+
+it('mostra il margine prodotto anche con riporto non verificato, senza residuo base o tariffa ingannevoli', () => {
+  const row = monthlyMarginLedger([{ monthKey: currentMonth(), baseGoal: 100, marginProduced: 30 }], null)[0]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByLabelText('Composizione obiettivo mensile')).toBeTruthy()
+  expect(screen.getByText('Margine prodotto nel mese').parentElement?.textContent).toContain('30,00')
+  expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('Da verificare')
+  expect(screen.getByRole('status').textContent).toContain('riporto non ancora verificabile')
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  expect(screen.queryByLabelText('Ripartizione del margine residuo fino a fine mese')).toBeNull()
+})
+
+it('non riutilizza il residuo del mese precedente durante il cambio mese', () => {
+  const row = monthlyMarginLedger([{ monthKey: '2000-01', baseGoal: 100, marginProduced: 30 }])[0]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByText('Obiettivo base del mese').parentElement?.textContent).toContain('Da verificare')
+  expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('Da verificare')
+  expect(screen.queryByRole('progressbar')).toBeNull()
 })
