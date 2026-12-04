@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { InternalMonthlyCostItem } from '../types'
+import type { InternalMonthlyCostItem, JobPhase, RepairJob } from '../types'
 import { monthlyOverheadBudget, type MonthlyOverheadInput } from './monthlyOverheadBudget'
 import { productionMarginLedger } from './productionMarginLedger'
 import { emptyData } from './erp'
@@ -34,6 +34,29 @@ describe('monthly overhead base target (#254)', () => {
       expect(monthlyOverheadBudget(month({ costs })).baseGoal).toBeNull()
     }
   })
+  it('shows verified margin earned before a budget is entered and recalculates when costs arrive', () => {
+    const data = structuredClone(emptyData)
+    data.plannerSettings.operators = [{ id: 'external', name: 'External', costMode: 'external-extra',
+      externalHourlyCost: 40, dailyHours: 8, active: true }]
+    const phase: JobPhase = {
+      id: 'body', name: 'Stuccatura', estimatedMinutes: 60, actualMinutes: 60,
+      status: 'Completata', notes: '', blockedReason: '', completedAt: '2026-12-02T09:00:00Z',
+      tabletWorkedSeconds: 3600,
+      operatorAssignments: [{ id: 'tablet:external', operatorName: 'External', workedMinutes: 60,
+        activityStatus: 'Concluso', startedAt: '2026-12-02T08:00:00Z', endedAt: '2026-12-02T09:00:00Z' }],
+    }
+    data.jobs = [{ id: 'fixture', status: 'In lavorazione', entryDate: '2026-12-01',
+      taxableAmount: 500, lines: [], phases: [phase], materialActualCost: { amount: 100, at: '', note: '' } } as unknown as RepairJob]
+    const input = month({ costs: null, coverageComplete: false, productionCoverageComplete: true })
+    const calculate = (budget: MonthlyOverheadInput) =>
+      productionMarginLedger(data, [monthlyOverheadBudget(budget)], '2026-12-04', 0)[0]
+    expect(calculate(input)).toMatchObject({ baseGoal: null, marginProduced: 360, remaining: null, incomplete: true })
+    expect(calculate({ ...input, costs: [cost('rent', 'affitto', 500)], coverageComplete: true }))
+      .toMatchObject({ baseGoal: 500, marginProduced: 360, remaining: 140 })
+    expect(calculate({ ...input, costs: [], coverageComplete: true, productionCoverageComplete: false }))
+      .toMatchObject({ baseGoal: 0, marginProduced: null, remaining: null, incomplete: true })
+  })
+
   it('recomputes a late cost and only carries the previous residual', () => {
     const data = structuredClone(emptyData)
     data.plannerSettings.operators = []
