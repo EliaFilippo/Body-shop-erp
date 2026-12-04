@@ -13,6 +13,7 @@ import {
   moveVehicleWork,
   recalculateOperatorPrograms,
   simulateEstimateProductionForecast,
+  programTaskUsesVirtualStation,
   todayKey,
 } from './planner'
 import { addWorkingMinutes, getCompanyWorkingIntervals, nextWorkingInstant } from './workCalendar'
@@ -483,6 +484,20 @@ describe('visibilita commesse nel planner', () => {
     const recalculated = recalculateOperatorPrograms(data, '2026-08-14', 'Pianificazione post conferma')
     const hasTask = (recalculated.operatorPrograms ?? []).some((program) => program.tasks.some((task) => task.jobId === 'jq1'))
     expect(hasTask).toBe(true)
+  })
+})
+
+describe('provenienza delle prenotazioni virtuali nel preventivo', () => {
+  it('esclude solo le proiezioni manuali, preservando prenotazioni indipendenti e miste', () => {
+    const manual = { manualOnlyStationWork: true }
+    const mixed = { manualOnlyStationWork: false }
+    expect(programTaskUsesVirtualStation({ id: 'generated', ...manual }, manual)).toBe(false)
+    expect(programTaskUsesVirtualStation({ id: 'running:job:phase:operator' }, manual)).toBe(false)
+    expect(programTaskUsesVirtualStation({ id: 'running:job:phase:operator' }, mixed)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'generated', ...mixed }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'automatic' }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'office-manual:job', ...manual }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'running:legacy' })).toBe(true)
   })
 })
 
