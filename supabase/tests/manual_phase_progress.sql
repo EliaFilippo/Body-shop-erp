@@ -42,10 +42,10 @@ select production_manual_start('90000000-0000-0000-0000-000000000009','progress'
 reset role;
 do $$begin
  if not exists(select 1 from jsonb_array_elements(production_effective_phases('90000000-0000-0000-0000-000000000009',(select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs')j where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'))) ph where ph->>'id'='wash' and ph->>'notRequired'='false' and ph->>'remainingTimeUnknown'='true') then raise exception 'Manual extra still skipped';end if;
-end $;
+end $$;
 -- A running manual phase and a completed manual phase must carry the
 -- exemption into the canonical projection, not just the timer response.
-do $declare phases jsonb;begin
+do $$declare phases jsonb;begin
  phases:=production_effective_phases('90000000-0000-0000-0000-000000000009',
  (select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs') j
  where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'));
@@ -55,10 +55,10 @@ do $declare phases jsonb;begin
  if not exists(select 1 from jsonb_array_elements(phases) ph where ph->>'id'='body'
   and ph->>'status'='Completata' and ph->'manualOnlyStationWork'='true'::jsonb) then
   raise exception 'Completed manual phase lacks station exemption';end if;
-end $;
+end $$;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000003';
 set local role authenticated;
-do $declare feed jsonb;begin
+do $$declare feed jsonb;begin
  feed:=production_live_feed('90000000-0000-0000-0000-000000000009');
  if jsonb_array_length(feed->'program')<>0 then raise exception 'Automatic work skipped an unfinished extra or invented its duration';end if;
  begin
@@ -78,26 +78,26 @@ end $$;
 -- A purely automatic phase is not exempt. Reopening it manually must
 -- retain its automatic provenance, without changing the existing fixture.
 savepoint mixed_station_provenance;
-do $declare phases jsonb;begin
+do $$declare phases jsonb;begin
  phases:=production_effective_phases('90000000-0000-0000-0000-000000000009',
  (select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs') j
  where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'));
  if not exists(select 1 from jsonb_array_elements(phases) ph where ph->>'id'='polish'
   and ph->'manualOnlyStationWork'='false'::jsonb) then
   raise exception 'Automatic phase lost station provenance';end if;
-end $;
+end $$;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 set local role authenticated;
 select production_manual_start('90000000-0000-0000-0000-000000000009','progress','polish');
 reset role;
-do $declare phases jsonb;begin
+do $$declare phases jsonb;begin
  phases:=production_effective_phases('90000000-0000-0000-0000-000000000009',
  (select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs') j
  where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'));
  if not exists(select 1 from jsonb_array_elements(phases) ph where ph->>'id'='polish'
   and ph->'manualWorkTracked'='true'::jsonb and ph->'manualOnlyStationWork'='false'::jsonb) then
   raise exception 'Mixed work incorrectly exempted from station reservation';end if;
-end $;
+end $$;
 rollback to savepoint mixed_station_provenance;
 release savepoint mixed_station_provenance;
 -- Reopening preserves the old signature and blocks obsolete automatic successors.
