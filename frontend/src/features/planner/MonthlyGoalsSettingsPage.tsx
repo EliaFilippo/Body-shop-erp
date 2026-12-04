@@ -91,7 +91,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         safetyBuffer: snapshot.safetyBuffer,
         ownerWithdrawalAmount: snapshot.ownerWithdrawalAmount,
         ownerWithdrawalPlannedDate: snapshot.ownerWithdrawalPlannedDate,
-        marginGoal: draft.monthlyMarginGoal ?? undefined,
+        marginGoal: draft.monthlyMarginGoal ?? null,
         marginActual: round(snapshot.revenueRealized - snapshot.totalCosts),
         residualNeed: snapshot.residualNeed,
         realCosts: snapshot.realCosts,
