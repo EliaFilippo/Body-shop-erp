@@ -2,6 +2,10 @@
 \ir ../migrations/20261028083902_manual_phase_progress.sql
 \ir ../migrations/20261028083902_manual_phase_progress.sql
 \ir ../migrations/20261115153000_preserve_office_manual_program.sql
+-- Retain the exact pre-release definition and permissions in isolated CI.
+create temp table station_provenance_rollback_fixture as
+ select pg_get_functiondef(oid) as original_definition, proowner, proacl
+ from pg_proc where oid='public.production_effective_phases(uuid,jsonb)'::regprocedure;
 \ir ../migrations/20261126075500_manual_station_provenance.sql
 begin;
 insert into companies(id,name) values('90000000-0000-0000-0000-000000000009','Manual/automatic progress fixture');
@@ -155,3 +159,28 @@ do $$begin
 end $$;
 reset role;
 rollback;
+-- Exercise the targeted rollback after all synthetic vehicle writes rolled back.
+-- This is not a production backup; it verifies restoration of the changed function.
+begin;
+do $restore$
+declare saved record;
+begin
+ select * into strict saved from station_provenance_rollback_fixture;
+ execute saved.original_definition;
+ if not exists (
+  select 1 from pg_proc
+  where oid='public.production_effective_phases(uuid,jsonb)'::regprocedure
+    and pg_get_functiondef(oid)=saved.original_definition
+    and proowner=saved.proowner and proacl is not distinct from saved.proacl
+ ) then raise exception 'Station provenance rollback did not restore original definition and permissions'; end if;
+ if position('manualOnlyStationWork' in saved.original_definition)>0 then
+  raise exception 'Rollback fixture was already patched'; end if;
+end $restore$;
+rollback;
+-- Rolling back the rollback exercise leaves the migrated function in place
+-- for later CI suites, with no change to the original fixture data.
+do $$begin
+ if position('manualOnlyStationWork' in pg_get_functiondef('public.production_effective_phases(uuid,jsonb)'::regprocedure))=0 then
+  raise exception 'Rollback exercise did not preserve the migrated CI state';end if;
+end $$;
+drop table station_provenance_rollback_fixture;
