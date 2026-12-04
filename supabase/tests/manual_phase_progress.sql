@@ -66,7 +66,7 @@ savepoint manual_station_timer_states;
 set local role authenticated;
 select production_timer_action('90000000-0000-0000-0000-000000000009','progress','pause','wash');
 reset role;
-do $declare phases jsonb;begin
+do $$declare phases jsonb;begin
  phases:=production_effective_phases('90000000-0000-0000-0000-000000000009',
  (select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs') j
  where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'));
@@ -76,11 +76,11 @@ do $declare phases jsonb;begin
  if exists(select 1 from production_live_segments where company_id='90000000-0000-0000-0000-000000000009'
   and job_id='progress' and phase_id='wash' and ended_at is null) then
   raise exception 'Pause left a running segment';end if;
-end $;
+end $$;
 set local role authenticated;
 select production_timer_action('90000000-0000-0000-0000-000000000009','progress','finish','wash');
 reset role;
-do $declare phases jsonb;begin
+do $$declare phases jsonb;begin
  phases:=production_effective_phases('90000000-0000-0000-0000-000000000009',
  (select j from erp_snapshots s,jsonb_array_elements(s.payload->'jobs') j
  where s.company_id='90000000-0000-0000-0000-000000000009' and j->>'id'='progress'));
@@ -89,12 +89,12 @@ do $declare phases jsonb;begin
   raise exception 'Finished unsigned manual wash lost station exemption';end if;
  if exists(select 1 from production_phase_checks where company_id='90000000-0000-0000-0000-000000000009'
   and job_id='progress' and phase_id='wash') then raise exception 'Timer finish signed the phase';end if;
-end $;
+end $$;
 rollback to savepoint manual_station_timer_states;
 release savepoint manual_station_timer_states;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000003';
 set local role authenticated;
-do $declare feed jsonb;begin
+do $$declare feed jsonb;begin
  feed:=production_live_feed('90000000-0000-0000-0000-000000000009');
  if jsonb_array_length(feed->'program')<>0 then raise exception 'Automatic work skipped an unfinished extra or invented its duration';end if;
  begin
