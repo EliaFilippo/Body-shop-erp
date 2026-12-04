@@ -6,7 +6,7 @@ import { calculateEconomicGoalSnapshot } from '../../services/economic'
 import type { ErpData, MonthlyGoalRecord, PlannerSettings } from '../../types'
 
 const euro = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value)
-const monthKey = () => new Date().toISOString().slice(0, 7)
+const monthKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit' }).format(new Date())
 type GoalMode = 'automatic' | 'custom'
 const monthSelectorOptions = (history: MonthlyGoalRecord[]) => {
   const months = new Set<string>([monthKey(), ...history.map((entry) => entry.monthKey)])
@@ -99,7 +99,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         updatedAt: new Date().toISOString(),
       },
       ...history.filter((entry) => entry.monthKey !== selectedMonth),
-    ].slice(0, 12)
+    ].sort((a, b) => b.monthKey.localeCompare(a.monthKey))
 
     const nextDraft = {
       ...normalizeDraft(draft),
@@ -114,7 +114,13 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
       monthlyGoalHistory: nextHistory,
     }
 
-    onSave(nextDraft)
+    // Editing a historical budget must not replace the live month or unrelated
+    // settings with the old month's draft. Keep all records for carry recomputation.
+    const persisted = selectedMonth === monthKey() ? nextDraft : {
+      ...data.plannerSettings,
+      monthlyGoalHistory: nextHistory,
+    }
+    onSave(persisted)
     setDraft((current) => ({ ...current, ...nextDraft, monthlyGoalHistory: nextHistory }))
     setSaved(true)
   }
@@ -174,7 +180,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         <table>
           <thead><tr><th>Mese</th><th>Modalità</th><th>Base</th><th>Prelievo</th><th>Totale</th><th>Realizzato</th><th>Residuo</th><th>Aggiornato</th></tr></thead>
           <tbody>
-            {history.map((entry) => <tr key={entry.id}><td>{entry.monthKey}</td><td>{goalModeLabel(entry.goalMode ?? 'automatic')}</td><td>{euro(entry.baseNeed ?? entry.plannedCosts ?? 0)}</td><td>{euro(entry.ownerWithdrawalAmount ?? 0)}</td><td>{euro(entry.appliedRevenueGoal ?? entry.revenueGoal)}</td><td>{euro(entry.revenueActual)}</td><td>{euro(entry.residualNeed ?? Math.max(0, (entry.appliedRevenueGoal ?? entry.revenueGoal) - entry.revenueActual))}</td><td>{new Date(entry.updatedAt).toLocaleDateString('it-IT')}</td></tr>)}
+            {[...history].sort((a, b) => b.monthKey.localeCompare(a.monthKey)).slice(0, 12).map((entry) => <tr key={entry.id}><td>{entry.monthKey}</td><td>{goalModeLabel(entry.goalMode ?? 'automatic')}</td><td>{euro(entry.baseNeed ?? entry.plannedCosts ?? 0)}</td><td>{euro(entry.ownerWithdrawalAmount ?? 0)}</td><td>{euro(entry.appliedRevenueGoal ?? entry.revenueGoal)}</td><td>{euro(entry.revenueActual)}</td><td>{euro(entry.residualNeed ?? Math.max(0, (entry.appliedRevenueGoal ?? entry.revenueGoal) - entry.revenueActual))}</td><td>{new Date(entry.updatedAt).toLocaleDateString('it-IT')}</td></tr>)}
             {!history.length && <tr><td colSpan={8}><div className="empty-small">Nessuno storico disponibile.</div></td></tr>}
           </tbody>
         </table>
