@@ -412,15 +412,38 @@ export function createInvoice(
   const customer = data.customers.find((item) => item.id === input.customerId)
   if (!customer) throw new Error('Cliente non trovato.')
   if (!input.number.trim()) throw new Error('Il numero fattura è obbligatorio.')
-  const existing = data.invoices.find(item => item.number.trim().toLowerCase() === input.number.trim().toLowerCase())
+  const matchingInvoices = data.invoices.filter(item => item.number.trim().toLowerCase() === input.number.trim().toLowerCase())
+  if (matchingInvoices.length > 1) throw new Error('Numero fattura ambiguo: verifica i documenti esistenti.')
+  const existing = matchingInvoices[0]
   if (existing && (existing.customerId !== input.customerId || existing.issueDate !== input.issueDate || ['Incassata','Stornata','Insoluta','Contestata'].includes(existing.status))) throw new Error('La fattura esistente deve avere lo stesso cliente e data ed essere ancora aperta.')
+  // A cumulative registration must not rewrite a settled or bank-linked
+  // document. In particular, linkPendingRibaToInvoice cannot safely merge
+  // new pending links into existing allocations or receipts.
+  if (existing && (existing.collectedAmount !== 0 || existing.ribaAllocatedAmount !== 0 ||
+    !['Da incassare', 'Scaduta'].includes(existing.status) ||
+    existing.quoteId || existing.acceptanceId ||
+    data.ribaBatches.some(batch => batch.allocations.some(allocation => allocation.invoiceId === existing.id) ||
+      (batch.vehicleLinks ?? []).some(link => link.invoiceId === existing.id)) ||
+    data.financialEvents.some(event => event.invoiceId === existing.id && event.type !== 'Fattura emessa'))) {
+    throw new Error('Fattura con movimenti o documento collegato: verifica prima di aggiungere altre vetture.')
+  }
   const vehicles = data.vehicles.filter((item) => input.vehicleIds.includes(item.id))
   if (!vehicles.length) throw new Error('Seleziona almeno una vettura da fatturare.')
+  if (new Set(input.vehicleIds).size !== input.vehicleIds.length || vehicles.length !== input.vehicleIds.length) {
+    throw new Error('Selezione vetture non valida o duplicata.')
+  }
   if (vehicles.some((item) => item.customerId !== input.customerId)) throw new Error('Tutte le vetture devono appartenere allo stesso cliente.')
   if (vehicles.some((item) => item.invoiceId || item.billingStatus === 'Fatturata' || data.invoices.some(invoice => invoice.status !== 'Stornata' && (invoice.vehicleId === item.id || invoice.lines.some(line => line.vehicleId === item.id))))) throw new Error('Una o più vetture risultano già fatturate.')
   if (vehicles.some((item) => !vehicleReadyForInvoice(data, item))) throw new Error('Puoi fatturare le vetture consegnate o con tutte le lavorazioni completate.')
 
   const vatRate = Number.isFinite(input.vatRate) ? Number(input.vatRate) : data.financeSettings.defaultVatRate
+  if (existing && (!existing.lines.length || existing.lines.some(line => line.vatRate !== vatRate) ||
+    roundMoney(existing.lines.reduce((sum, line) => sum + line.taxableAmount, 0)) !== existing.taxableAmount ||
+    roundMoney(existing.lines.reduce((sum, line) => sum + line.vatAmount, 0)) !== existing.vatAmount ||
+    roundMoney(existing.lines.reduce((sum, line) => sum + line.total, 0)) !== existing.total ||
+    roundMoney(existing.taxableAmount + existing.vatAmount) !== existing.total)) {
+    throw new Error('Imponibile o IVA della fattura esistente incompatibili: verifica il documento.')
+  }
   const lines = vehicles.map((vehicle) => {
     const taxableAmount = vehicleInvoiceTaxableAmount(data, vehicle)
     if (taxableAmount === null) throw new Error(`Controlla l’imponibile e la commessa della vettura ${vehicle.plate} prima di fatturare.`)
