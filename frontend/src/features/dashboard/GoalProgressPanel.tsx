@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { marginTargetRate } from '../../services/marginTargetRate'
+import { currentMonthlyMarginPresentation } from '../../services/monthlyMarginPresentation'
+import type { monthlyMarginLedger } from '../../services/monthlyMarginLedger'
 import { MarginTargetRatePanel } from './MarginTargetRatePanel'
 import { calculateGoalProgress, goalWeekStart, remainingWeeklyMarginGoals } from '../../services/goalProgress'
 import { addDays } from '../../services/workCalendar'
@@ -11,7 +13,9 @@ const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: '
 const displayDate = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', dateStyle: 'medium' })
 const formatDate = (day: string) => displayDate.format(new Date(day + 'T12:00:00Z'))
 
-export function GoalProgressPanel({ data, vehicleWork }: { data: ErpData; vehicleWork?: VehicleWork[] }) {
+type LedgerRow = ReturnType<typeof monthlyMarginLedger>[number]
+
+export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { data: ErpData; vehicleWork?: VehicleWork[]; monthlyLedgerRow?: LedgerRow }) {
   const [today, setToday] = useState(() => date.format(new Date()))
   const [selectedDay, setSelectedDay] = useState<string>()
   const [selectedWeek, setSelectedWeek] = useState<string>()
@@ -22,16 +26,27 @@ export function GoalProgressPanel({ data, vehicleWork }: { data: ErpData; vehicl
   const monday = goalWeekStart(today)
   const day = selectedDay ?? today
   const week = selectedWeek ?? monday
-  const periods = useMemo(() => calculateGoalProgress(data, today, vehicleWork, { day, week }), [data, today, vehicleWork, day, week])
-
-  const target = useMemo(() => marginTargetRate(data, today.slice(0, 7), today, periods[2]), [data, today, periods])
-
-  const breakdown = useMemo(() => remainingWeeklyMarginGoals(data, today, target?.remainingMargin ?? 0), [data, today, target?.remainingMargin])
+  const legacyPeriods = useMemo(() => calculateGoalProgress(data, today, vehicleWork, { day, week }), [data, today, vehicleWork, day, week])
+  const row = monthlyLedgerRow?.monthKey === today.slice(0, 7) ? monthlyLedgerRow : undefined
+  const presentation = useMemo(() => row ? currentMonthlyMarginPresentation(data, row, today, vehicleWork, { day, week }) : null, [data, row, today, vehicleWork, day, week])
+  const periods = presentation?.periods ?? legacyPeriods
+  // Once ledger mode is supplied, never fall back to a base-only tariff or
+  // residual during a missing/stale month or incomplete historical coverage.
+  const ledgerUnavailable = monthlyLedgerRow !== undefined && !presentation?.periods
+  const target = useMemo(() => monthlyLedgerRow !== undefined ? presentation?.rate ?? null : marginTargetRate(data, today.slice(0, 7), today, periods[2]), [data, today, periods, monthlyLedgerRow, presentation])
+  const breakdown = useMemo(() => presentation?.weekly ?? remainingWeeklyMarginGoals(data, today, target?.remainingMargin ?? 0), [data, today, target?.remainingMargin, presentation])
 
   return <>
   <section className="panel" aria-label="Avanzamento obiettivi di margine">
     <div className="panel-head"><div><span className="eyebrow">MARGINE · IVA ESCLUSA</span><h3>Avanzamento del margine</h3></div></div>
-    <div className="owner-kpi-grid">
+    {monthlyLedgerRow !== undefined && <div className="planner-detail-summary-grid economic-grid" aria-label="Composizione obiettivo mensile">
+      <div><span>Obiettivo base del mese</span><strong>{row?.baseGoal != null ? money.format(row.baseGoal) : 'Da verificare'}</strong></div>
+      <div><span>Riporto mesi precedenti</span><strong>{row?.carryIn != null ? money.format(row.carryIn) : 'Da verificare'}</strong></div>
+      <div><span>Margine prodotto nel mese</span><strong>{legacyPeriods[2]?.hasMargin ? money.format(legacyPeriods[2].done) : 'Da verificare'}</strong></div>
+      <div><span>Residuo mensile complessivo</span><strong>{!ledgerUnavailable && row?.remaining != null ? money.format(row.remaining) : 'Da verificare'}</strong></div>
+    </div>}
+    {ledgerUnavailable && <p role="status">Obiettivo con riporto non ancora verificabile: il residuo e la tariffa non sono calcolabili.</p>}
+    {!ledgerUnavailable && <div className="owner-kpi-grid">
       {periods.map(period => {
         const hasGoal = period.goal > 0
         const canCalculate = hasGoal && period.hasMargin
@@ -79,7 +94,7 @@ export function GoalProgressPanel({ data, vehicleWork }: { data: ErpData; vehicl
           </div>}
         </article>
       })}
-    </div>
+    </div>}
   </section>
   <section className="panel" aria-label="Avanzamento fatturato prodotto">
     <h3>Fatturato prodotto · IVA esclusa</h3>
