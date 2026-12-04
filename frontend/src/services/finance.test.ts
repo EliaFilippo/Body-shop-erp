@@ -333,3 +333,62 @@ it('rejects a repeated invoice number for a different customer or date',()=>{
  const data=createInvoice(base,{customerId:'c1',vehicleIds:['1'],number:'SHARED',issueDate:'2026-03-01'})
  expect(()=>createInvoice(data,{customerId:'c1',vehicleIds:['2'],number:'SHARED',issueDate:'2026-03-02'})).toThrow()
 })
+
+
+describe('cumulative invoice safeguards (#255)', () => {
+  const request = { customerId: 'c1', vehicleIds: ['2'], number: 'SHARED', issueDate: '2026-03-01' }
+  const fixture = () => {
+    const base = makeData()
+    base.vehicles.push(vehicle('2', 'c1'))
+    return createInvoice(base, { ...request, vehicleIds: ['1'] })
+  }
+
+  it('rejects unknown and repeated vehicle ids rather than silently invoicing a subset', () => {
+    const data = fixture()
+    expect(() => createInvoice(data, { ...request, vehicleIds: ['2', 'unknown'] })).toThrow('Selezione vetture')
+    expect(() => createInvoice(data, { ...request, vehicleIds: ['2', '2'] })).toThrow('Selezione vetture')
+  })
+
+  it('rejects ambiguous invoice numbers even if the first match is otherwise compatible', () => {
+    const data = fixture()
+    data.invoices.push({ ...data.invoices[0], id: 'duplicate', number: ' shared ' })
+    expect(() => createInvoice(data, request)).toThrow('Numero fattura ambiguo')
+  })
+
+  it('preserves a partially collected invoice and financial history', () => {
+    const data = fixture()
+    data.invoices[0].collectedAmount = 100
+    const before = JSON.stringify(data)
+    expect(() => createInvoice(data, request)).toThrow('Fattura con movimenti')
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
+  it('does not alter a bank-linked invoice even if its status or allocation summary is stale', () => {
+    const data = fixture()
+    const invoiceId = data.invoices[0].id
+    const linked = createVehicleRiba(data, {
+      number: 'RIBA-EXISTING', bankAccountId: 'b1', presentationDate: '2026-03-01',
+      dueDate: '2026-03-31', collectionDate: '2026-03-31',
+      selections: [{ key: `${invoiceId}|1`, amount: 600 }],
+      mode: 'maturity', advanceDate: '', fees: 0, interest: 0,
+    })
+    linked.invoices[0].ribaAllocatedAmount = 0
+    linked.invoices[0].status = 'Da incassare'
+    const before = JSON.stringify(linked)
+    expect(() => createInvoice(linked, request)).toThrow('Fattura con movimenti')
+    expect(JSON.stringify(linked)).toBe(before)
+  })
+
+  it('rejects a conflicting VAT rate or inconsistent invoice totals', () => {
+    const data = fixture()
+    expect(() => createInvoice(data, { ...request, vatRate: 10 })).toThrow('Imponibile o IVA')
+    data.invoices[0].total += 0.01
+    expect(() => createInvoice(data, request)).toThrow('Imponibile o IVA')
+  })
+
+  it('rejects a document already linked to an accepted quote', () => {
+    const data = fixture()
+    data.invoices[0].quoteId = 'existing-quote'
+    expect(() => createInvoice(data, request)).toThrow('documento collegato')
+  })
+})
