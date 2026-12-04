@@ -360,6 +360,8 @@ export interface CompanyClosureEntry {
 }
 
 export interface OperatorProgramTask {
+  /** Projection of work already started manually, not an independent station booking. */
+  manualOnlyStationWork?: boolean
   id: string
   operatorId: string
   operatorName: string
