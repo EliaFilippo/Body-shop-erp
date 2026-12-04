@@ -624,6 +624,32 @@ describe('simulazione previsione produzione preventivo', () => {
     expect(simulation.phasePlans[0].operatorNames).toContain('Luca')
   })
 
+  it('non rioccupa il lavaggio nel preventivo per una sessione manuale proiettata, ma conserva le ore operatore', () => {
+    const data = makeForecastData()
+    data.plannerSettings.operators.forEach(operator => { operator.skills = ['lavaggio'] })
+    const task = {
+      id: 'running:job:wash:op-1', operatorId: 'op-1', operatorName: 'Mario',
+      vehicleId: 'busy', plate: 'ZZ999ZZ', jobId: 'j-busy', jobNumber: 'COMM-00999',
+      phaseId: 'wash', phaseName: 'Lavaggio', startAt: '2026-07-27T08:00:00.000Z',
+      endAt: '2026-07-27T09:30:00.000Z', plannedMinutes: 90, priority: 'Normale' as const,
+      reason: 'Test', revision: 1, manualOnlyStationWork: true,
+    }
+    data.operatorPrograms = [{
+      date: '2026-07-27', operatorId: 'op-1', operatorName: 'Mario',
+      generatedAt: '2026-07-27T07:00:00.000Z', revision: 1, tasks: [task],
+    }]
+    const forecast = () => simulateEstimateProductionForecast(data, {
+      plate: 'AB123CD', referenceDate: '2026-07-27', lines: forecastLines([{ name: 'Lavaggio', minutes: 60 }]),
+    })
+    const manual = forecast()
+    expect(manual.phasePlans[0]).toMatchObject({
+      phaseName: 'Lavaggio', startAt: '2026-07-27T08:00:00.000Z', operatorIds: ['op-2'],
+    })
+    task.manualOnlyStationWork = false
+    const automatic = forecast()
+    expect(automatic.phasePlans[0].startAt).toBe('2026-07-27T09:30:00.000Z')
+  })
+
   it('mantiene la prima disponibilita sullo stesso giorno quando esiste ancora capacita residua', () => {
     const data = makeForecastData()
     data.vehicles = [{ ...vehicle('20', 8, '2026-07-27'), id: 'v-busy', plate: 'BUSY01', plannedEntryDate: '2026-07-27', manualPlanningDate: '2026-07-27' }]
