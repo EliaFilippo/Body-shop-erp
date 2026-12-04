@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearCloudSnapshotCache, clearPendingCloudSave, hasPendingCloudSave, markPendingCloudSave, CloudSnapshotConflictError, createCloudSnapshot, loadCloudSnapshot, updateCloudSnapshot } from './cloudSync'
 import { emptyData } from './erp'
+import { createInvoice } from './finance'
+import { canRetryCloudSave } from './cloudSync'
+import type { ErpData, Vehicle } from '../types'
 
 const config = { url: 'https://project.supabase.co', anonKey: 'public-key' }
 const session = { accessToken: 'token', userId: 'user-1' }
@@ -116,4 +119,54 @@ it('isolates the acknowledged baseline from returned snapshots without cloning u
  const body=JSON.parse(String(fetcher.mock.calls[2][1]?.body))
  expect(body.p_changes.operatorProgramHistory[0].reason).toBe('changed by caller')
  expect(body.p_changes.customers[0].name).toBe('changed by caller')
+})
+
+it('non sovrascrive una fattura cumulativa da un secondo dispositivo (#255)', async () => {
+  const vehicle = (id: string): Vehicle => ({
+    id, customerId: 'c1', plate: `AA${id}BB`, make: 'Alfa Romeo', model: 'Giulia',
+    color: 'Nero', year: '2024', vin: `VIN${id}`, mileage: '10000', status: 'Consegnata',
+    coneNumber: null, estimatedHours: 10, workedHours: 8, plannedEntryDate: '2026-03-01',
+    requestedDeliveryDate: '2026-03-10', calculatedDeliveryDate: '2026-03-10',
+    expectedRevenue: 1000, expectedMargin: 300, partsStatus: 'Disponibili', blockReason: '',
+    manualPlanningDate: '2026-03-01', billingStatus: 'Da fatturare', createdAt: '2026-03-01T00:00:00Z',
+  })
+  const input = { customerId: 'c1', number: 'CUM-255', issueDate: '2026-03-10' }
+  const base: ErpData = {
+    ...structuredClone(emptyData),
+    customers: [{ id: 'c1', type: 'Privato', name: 'Cliente test', phone: '', email: '',
+      taxId: '', address: '', usualPaymentMethod: 'R.I.B.A.', paymentDays: 30,
+      createdAt: '2026-03-01T00:00:00Z' }],
+    vehicles: ['1', '2', '3'].map(vehicle),
+  }
+  let server = createInvoice(base, { ...input, vehicleIds: ['1'] })
+  let revision = 7
+  // Model the RPC's compare-and-swap contract; no real backend or real data.
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method !== 'POST') return Response.json([{ company_id: 'company-1', revision, payload: server }])
+    const body = JSON.parse(String(init.body))
+    if (body.p_expected_revision !== revision) return Response.json([])
+    server = { ...server, ...body.p_changes }
+    for (const key of body.p_remove_keys) delete (server as unknown as Record<string, unknown>)[key]
+    return Response.json([{ company_id: 'company-1', revision: ++revision }])
+  })
+  const secondSession = { accessToken: 'token-2', userId: 'user-2' }
+  const first = (await loadCloudSnapshot('company-1', session, config, fetcher))!
+  const second = (await loadCloudSnapshot('company-1', secondSession, config, fetcher))!
+  const a = createInvoice(first.payload, { ...input, vehicleIds: ['2'] })
+  const b = createInvoice(second.payload, { ...input, vehicleIds: ['3'] })
+  await updateCloudSnapshot('company-1', first.revision, a, session, config, fetcher)
+  const beforeConflict = structuredClone(server)
+  await expect(updateCloudSnapshot('company-1', second.revision, b, secondSession, config, fetcher))
+    .rejects.toBeInstanceOf(CloudSnapshotConflictError)
+  expect(canRetryCloudSave(new CloudSnapshotConflictError())).toBe(false)
+  expect(server).toEqual(beforeConflict)
+  expect(revision).toBe(8)
+  const refreshed = (await loadCloudSnapshot('company-1', secondSession, config, fetcher))!
+  const retried = createInvoice(refreshed.payload, { ...input, vehicleIds: ['3'] })
+  await updateCloudSnapshot('company-1', refreshed.revision, retried, secondSession, config, fetcher)
+  expect(server.invoices).toHaveLength(1)
+  expect(server.invoices[0].lines.map(line => line.vehicleId)).toEqual(['1', '2', '3'])
+  expect(server.vehicles.every(v => v.invoiceId === server.invoices[0].id)).toBe(true)
+  expect(server.financialEvents.filter(event => event.invoiceId === server.invoices[0].id)).toHaveLength(3)
+  expect(revision).toBe(9)
 })
