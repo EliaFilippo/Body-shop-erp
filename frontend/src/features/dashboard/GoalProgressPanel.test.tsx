@@ -26,7 +26,7 @@ it('spiega lo zero storico con obiettivo base e margine provvisorio senza confer
   expect(screen.getByText(/Margine provvisorio: 885,68/)).toBeTruthy()
   expect(screen.getByText('Stima sopra o pari all’obiettivo · da confermare')).toBeTruthy()
   expect(screen.queryByText('Obiettivo raggiunto')).toBeNull()
-  expect(screen.getByRole('progressbar').style.background).toBe('rgb(169, 105, 24)')
+  expect(screen.getByRole('progressbar', { name: 'Avanzamento oggi' }).style.background).toBe('rgb(169, 105, 24)')
 })
 
 const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
@@ -50,4 +50,14 @@ it('non riutilizza il residuo del mese precedente durante il cambio mese', () =>
   expect(screen.getByText('Obiettivo base del mese').parentElement?.textContent).toContain('Da verificare')
   expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('Da verificare')
   expect(screen.queryByRole('progressbar')).toBeNull()
+})
+
+it('mostra il residuo verificato senza modificare le impostazioni del gestionale', () => {
+  const row = monthlyMarginLedger([{ monthKey: currentMonth(), baseGoal: 100, marginProduced: 30 }])[0]
+  const before = JSON.stringify(emptyData)
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('70,00')
+  expect(screen.getByRole('progressbar', { name: 'Avanzamento mese' })).toBeTruthy()
+  expect(screen.queryByRole('status')).toBeNull()
+  expect(JSON.stringify(emptyData)).toBe(before)
 })
