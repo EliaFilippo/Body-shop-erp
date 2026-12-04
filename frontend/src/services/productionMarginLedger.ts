@@ -11,6 +11,9 @@ export interface MonthlyMarginBudget {
    * In particular, historical operator rates, production and payroll must be reconstructible.
    * Missing history must not be interpreted as zero production. */
   coverageComplete: boolean
+  /** Independent confirmation of production records. A missing overhead budget
+   * must not hide margin already earned from verified production. */
+  productionCoverageComplete?: boolean
 }
 
 /** Read-only bridge to the canonical production calculation, never invoice totals.
@@ -34,17 +37,17 @@ export function productionMarginLedger(
   }
   const currentMonth = today.slice(0, 7)
   const inputs: MonthlyMarginInput[] = budgets.map(budget => {
-    const { monthKey, baseGoal, coverageComplete } = budget
+    const { monthKey, baseGoal, coverageComplete, productionCoverageComplete } = budget
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey) || monthKey > currentMonth) {
       throw new Error('Invalid or future production ledger month')
     }
-    if (!coverageComplete) return { monthKey, baseGoal, marginProduced: null, incomplete: true }
+    if (!(productionCoverageComplete ?? coverageComplete)) return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: null, incomplete: true }
     const [year, month] = monthKey.split('-').map(Number)
     const end = monthKey === currentMonth ? today :
       monthKey + '-' + String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')
     const work = vehicleWorkByMonth[monthKey]?.filter(row => row.date.startsWith(monthKey) && row.date <= end)
     const progress = calculateGoalProgress(data, end, work)[2]
-    return { monthKey, baseGoal, marginProduced: progress.hasMargin ? progress.done : null, incomplete: progress.incomplete }
+    return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: progress.hasMargin ? progress.done : null, incomplete: progress.incomplete || !coverageComplete }
   })
   return monthlyMarginLedger(inputs, openingCarry)
 }
