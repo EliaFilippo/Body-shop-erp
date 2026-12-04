@@ -36,15 +36,19 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
   const openMonth = (month: string) => {
     setSelectedMonth(month)
     const record = history.find((entry) => entry.monthKey === month)
+    const live = normalizeDraft(data.plannerSettings)
     setDraft((current) => ({
-      ...normalizeDraft(current),
-      monthlyRevenueGoalMode: record?.goalMode ?? current.monthlyRevenueGoalMode ?? 'automatic',
-      monthlyRevenueGoalSuggested: record?.suggestedRevenueGoal ?? current.monthlyRevenueGoalSuggested ?? current.monthlyRevenueGoal,
-      monthlyRevenueGoalManual: record?.customRevenueGoal ?? current.monthlyRevenueGoalManual ?? null,
-      monthlyRevenueGoal: record?.appliedRevenueGoal ?? current.monthlyRevenueGoal,
-      ownerWithdrawalAmount: record?.ownerWithdrawalAmount ?? current.ownerWithdrawalAmount ?? 3000,
-      ownerWithdrawalPlannedDate: record?.ownerWithdrawalPlannedDate ?? current.ownerWithdrawalPlannedDate,
-      monthlyMarginGoal: record?.marginGoal ?? current.monthlyMarginGoal,
+      ...live,
+      monthlyGoalHistory: current.monthlyGoalHistory,
+      ...(month === monthKey() ? {} : {
+        monthlyRevenueGoalMode: record?.goalMode ?? live.monthlyRevenueGoalMode ?? 'automatic',
+        monthlyRevenueGoalSuggested: record?.suggestedRevenueGoal ?? record?.revenueGoal ?? live.monthlyRevenueGoalSuggested,
+        monthlyRevenueGoalManual: record?.customRevenueGoal ?? null,
+        monthlyRevenueGoal: record?.appliedRevenueGoal ?? record?.revenueGoal ?? live.monthlyRevenueGoal,
+        ownerWithdrawalAmount: record?.ownerWithdrawalAmount ?? live.ownerWithdrawalAmount,
+        ownerWithdrawalPlannedDate: record?.ownerWithdrawalPlannedDate ?? live.ownerWithdrawalPlannedDate,
+        monthlyMarginGoal: record?.marginGoal ?? null,
+      }),
     }))
   }
 
@@ -87,7 +91,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         safetyBuffer: snapshot.safetyBuffer,
         ownerWithdrawalAmount: snapshot.ownerWithdrawalAmount,
         ownerWithdrawalPlannedDate: snapshot.ownerWithdrawalPlannedDate,
-        marginGoal: draft.monthlyMarginGoal ?? 0,
+        marginGoal: draft.monthlyMarginGoal ?? undefined,
         marginActual: round(snapshot.revenueRealized - snapshot.totalCosts),
         residualNeed: snapshot.residualNeed,
         realCosts: snapshot.realCosts,
