@@ -247,3 +247,28 @@ describe('duplicate tablet aggregates (#260)', () => {
   expect(JSON.stringify(job)).toBe(before)
  })
 })
+
+describe('duplicate office assignment IDs (#260)', () => {
+ it('counts exact repeated office records with the same stable ID once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 60), id: 'office-a' }
+  job.phases = [phase('a', { operatorAssignments: [office, { ...office }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+ it('does not certify conflicting copies of an office assignment even when tablet time is valid', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('b', 'B', 30), id: 'office-b' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [
+   tabletWork('a', 'A', 60), office, { ...office, workedMinutes: 45 },
+  ] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 3000,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
