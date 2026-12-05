@@ -4,8 +4,10 @@ import { calculateJobMaterialMargin } from './jobMaterialCosts'
 const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0
 // A retired phase can still contain inconsistent historical work. A removal
 // without recorded work is not evidence that an operator actually worked.
+const unusedRemoval=(a: JobPhase['operatorAssignments'][number])=>
+ a.activityStatus==='Rimosso'&&!a.endedAt&&a.workedMinutes===0
 const unresolvedAssignment=(a: JobPhase['operatorAssignments'][number])=>
- (!a.endedAt&&(a.activityStatus!=='Rimosso'||a.workedMinutes>0))||!!(a.endedAt&&!valid(a.workedMinutes))
+ (!a.endedAt&&!unusedRemoval(a))||!!(a.endedAt&&!valid(a.workedMinutes))
 export function deliveredWorkPhases(job:RepairJob){
  return job.phases.filter(p=>p.name!=='Consegna'&&(!p.notRequired||(p.tabletWorkedSeconds??0)>0||p.operatorAssignments?.some(a=>a.workedMinutes>0||unresolvedAssignment(a))))
 }
@@ -21,7 +23,7 @@ function assignmentOverlaps(a: JobPhase['operatorAssignments'][number], b: JobPh
 export function deliveredPhaseTime(phase: JobPhase) {
  const signedSeconds=phase.tabletWorkedSeconds
  const signed=valid(signedSeconds)
- const assignments=phase.operatorAssignments??[]
+ const assignments=(phase.operatorAssignments??[]).filter(a=>!unusedRemoval(a))
  const tablet=assignments.filter(a=>a.id.startsWith('tablet:'))
  const closedTablet=tablet.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const tabletSeconds=closedTablet.reduce((sum,a)=>sum+a.workedMinutes*60,0)
