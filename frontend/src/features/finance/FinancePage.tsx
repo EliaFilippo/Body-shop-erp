@@ -925,9 +925,13 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
         vehicles={vehicles}
         amounts={invoiceAmounts}
         defaultVatRate={data.financeSettings.defaultVatRate}
+        invoices={data.invoices}
         onClose={() => setModal(null)}
         onSave={(input) => {
-          run(() => createInvoice(data, input), `Fattura ${input.number} creata correttamente.`)
+          const next = createInvoice(data, input)
+          onChange(next)
+          setError('')
+          setNotice(`Fattura ${input.number} registrata correttamente.`)
           setModal(null)
         }}
       />
@@ -1499,11 +1503,12 @@ function CustomerTermsModal({ customer, defaultPaymentDays, onClose, onSave }: {
   </Modal>
 }
 
-export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate, onClose, onSave }: {
+export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate, invoices = [], onClose, onSave }: {
   customer: Customer
   vehicles: Vehicle[]
   amounts: ReadonlyMap<string, number | null>
   defaultVatRate: number
+  invoices?: ErpData['invoices']
   onClose: () => void
   onSave: (value: { customerId: string; vehicleIds: string[]; number: string; issueDate: string; paymentMethod?: PaymentMethod; vatRate?: number }) => void
 }) {
@@ -1517,12 +1522,27 @@ export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate
     setSelectedVehicleIds((prev) => prev.includes(vehicleId) ? prev.filter((id) => id !== vehicleId) : [...prev, vehicleId])
   }
 
+  const [saveError, setSaveError] = useState('')
   const hasUnverifiedAmounts = selectedVehicleIds.some(id => amounts.get(id) == null)
+  const matching = number.trim() ? invoices.filter(invoice => invoice.number.trim().toLowerCase() === number.trim().toLowerCase()) : []
+  const existing = matching.length === 1 ? matching[0] : undefined
+  const conflict = matching.length > 1 || !!(existing && (existing.customerId !== customer.id || existing.issueDate !== issueDate))
+  const selectedAmounts = selectedVehicleIds.map(id => amounts.get(id) ?? 0)
+  const addedTaxable = round(selectedAmounts.reduce((sum, amount) => sum + amount, 0))
+  const addedVat = round(selectedAmounts.reduce((sum, amount) => sum + calculateVatAmount(amount, vatRate), 0))
+  const addedTotal = round(addedTaxable + addedVat)
+  const validVat = Number.isFinite(vatRate) && vatRate >= 0
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!number.trim() || !selectedVehicleIds.length || hasUnverifiedAmounts) return
-    onSave({ customerId: customer.id, vehicleIds: selectedVehicleIds, number: number.trim(), issueDate, paymentMethod, vatRate })
+    setSaveError('')
+    if (!number.trim() || !selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat) return
+    if (existing && !window.confirm(`Confermi che il documento fiscale corrisponde al riepilogo? Fattura ${existing.number}: totale precedente ${money(existing.total)}, aggiunta ${money(addedTotal)}, nuovo totale ${money(round(existing.total + addedTotal))}. Non viene emesso né rettificato alcun documento fiscale automaticamente.`)) return
+    try {
+      onSave({ customerId: customer.id, vehicleIds: selectedVehicleIds, number: number.trim(), issueDate, paymentMethod, vatRate })
+    } catch (problem) {
+      setSaveError(problem instanceof Error ? problem.message : 'Registrazione fattura non riuscita.')
+    }
   }
 
   return <Modal title={`Nuova fattura · ${customer.name}`} onClose={onClose}>
@@ -1540,7 +1560,13 @@ export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate
         })}
       </div>
 
-      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={!selectedVehicleIds.length || hasUnverifiedAmounts}>Crea fattura</button></div>
+      {conflict && <p role="alert">Numero fattura già presente con cliente o data diversi, oppure ambiguo. Verifica il documento.</p>}
+      {!hasUnverifiedAmounts && validVat && <div>
+        <p>Vetture selezionate: imponibile {money(addedTaxable)} · IVA {money(addedVat)} · totale {money(addedTotal)}</p>
+        {existing && !conflict && <p>Fattura esistente: {money(existing.total)} · nuovo totale previsto: {money(round(existing.total + addedTotal))}. Verifica la corrispondenza con il documento fiscale prima di aggiungere le vetture.</p>}
+      </div>}
+      {saveError && <p role="alert">{saveError}</p>}
+      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={!selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat}>{existing ? 'Aggiungi alla fattura' : 'Crea fattura'}</button></div>
     </form>
   </Modal>
 }

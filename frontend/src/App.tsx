@@ -1320,16 +1320,14 @@ function App() {
           vehicles={[selectedInvoiceVehicle]}
           amounts={new Map([[selectedInvoiceVehicle.id, vehicleInvoiceTaxableAmount(data, selectedInvoiceVehicle)]])}
           defaultVatRate={data.financeSettings.defaultVatRate}
+          invoices={data.invoices}
           onClose={() => setInvoiceVehicleId(undefined)}
           onSave={input => {
-            try {
-              setData(createInvoice(data, input))
-              setInvoiceVehicleId(undefined)
-              setError('')
-              setNotice(`Fattura ${input.number} creata correttamente.`)
-            } catch (problem) {
-              setError(problem instanceof Error ? problem.message : 'Operazione non riuscita.')
-            }
+            const next = createInvoice(data, input)
+            setData(next)
+            setInvoiceVehicleId(undefined)
+            setError('')
+            setNotice(`Fattura ${input.number} registrata correttamente.`)
           }}
         />}
         {(view === 'cones' || view === 'vehicles') && ribaVehicleId && <VehicleRibaModal key={ribaVehicleId} data={data} vehicleId={ribaVehicleId}
