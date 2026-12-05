@@ -39,7 +39,7 @@ export function buildCompletionPlan(data:ErpData,state:ProductionPlanningState,g
    const finish=nextShift>clockNow?new Date(Date.parse(clockNow)+minutes*60000).toISOString():addWorkingMinutes(start,minutes,actual.plannerSettings,operator)
    availability.operators[operator.id]=[availability.operators[operator.id]??'',finish].sort().at(-1)!
    end=[end,finish].sort().at(-1)!
-   if(!waitingJobs.has(job.id))fixed.push({id:`running:${job.id}:${phase.id}:${operator.id}`,operatorId:operator.id,operatorName:operator.name,vehicleId:job.vehicleId??'',plate:job.plate,jobId:job.id,jobNumber:job.number,phaseId:phase.id,phaseName:phase.name,startAt:start,endAt:finish,plannedMinutes:minutes,priority:job.priority,reason:'Lavorazione già avviata · operatore mantenuto sulla vettura',panelNames:[],panelNotes:[],originalPlannedDate:day,scheduleDeltaMinutes:0,isAdvancedFromFuture:false,overtimeMinutes:0,revision})
+   if(!waitingJobs.has(job.id))fixed.push({id:`running:${job.id}:${phase.id}:${operator.id}`,manualOnlyStationWork:phase.manualOnlyStationWork===true,operatorId:operator.id,operatorName:operator.name,vehicleId:job.vehicleId??'',plate:job.plate,jobId:job.id,jobNumber:job.number,phaseId:phase.id,phaseName:phase.name,startAt:start,endAt:finish,plannedMinutes:minutes,priority:job.priority,reason:'Lavorazione già avviata · operatore mantenuto sulla vettura',panelNames:[],panelNotes:[],originalPlannedDate:day,scheduleDeltaMinutes:0,isAdvancedFromFuture:false,overtimeMinutes:0,revision})
   }
   availability.jobs[job.id]=[availability.jobs[job.id]??'',end].sort().at(-1)!
   // Virtual completion makes the remaining sequence forecastable, not signed.
