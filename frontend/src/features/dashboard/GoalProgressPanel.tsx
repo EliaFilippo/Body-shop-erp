@@ -49,7 +49,11 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
     {!ledgerUnavailable && <div className="owner-kpi-grid">
       {periods.map(period => {
         const hasGoal = period.goal > 0
-        const recoveringLoss = period.label === 'Mese' && period.goal === 0 && period.done < 0
+        // A rolling daily/weekly target is actual margin plus its share of
+        // the residual, so it can be negative even while recovery is required.
+        const currentPeriod = period.label === 'Mese' || (period.label === 'Oggi' && day === today) ||
+          (period.label === 'Settimana' && week === monday)
+        const recoveringLoss = currentPeriod && period.goal <= 0 && period.done < 0 && period.gap > 0
         const canCalculate = (hasGoal || recoveringLoss) && period.hasMargin
         const reached = canCalculate && period.gap === 0
         const partial = period.incomplete || period.provisional
