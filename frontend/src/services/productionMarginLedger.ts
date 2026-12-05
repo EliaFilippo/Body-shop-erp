@@ -47,7 +47,7 @@ export function productionMarginLedger(
       monthKey + '-' + String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, '0')
     const work = vehicleWorkByMonth[monthKey]?.filter(row => row.date.startsWith(monthKey) && row.date <= end)
     const progress = calculateGoalProgress(data, end, work)[2]
-    return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: progress.hasMargin ? progress.done : null, incomplete: progress.incomplete || !coverageComplete }
+    return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: progress.hasMargin ? progress.done : null, incomplete: progress.incomplete || !coverageComplete, provisional: progress.provisional }
   })
   return monthlyMarginLedger(inputs, openingCarry)
 }

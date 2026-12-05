@@ -47,3 +47,12 @@ describe('monthly margin carry (#254)', () => {
     expect(() => monthlyMarginLedger([month('2026-12', 100, 20), month('2026-12', 100, 20)])).toThrow('Duplicate')
   })
 })
+
+  it('propagates uncertainty even when an estimated surplus yields zero carry', () => {
+    const first = { ...month('2026-10', 100, 120), provisional: true }
+    const later = [month('2026-11', 100, 20), month('2026-12', 100, 30)]
+    const rows = monthlyMarginLedger([first, ...later])
+    expect(rows[1]).toMatchObject({ carryIn: 0, carryProvisional: true, provisional: true, remaining: 80 })
+    expect(rows[2]).toMatchObject({ carryIn: 80, carryProvisional: true, provisional: true, remaining: 150 })
+    expect(monthlyMarginLedger([{ ...first, provisional: false }, ...later])[2]).toMatchObject({ carryProvisional: false, provisional: false })
+  })

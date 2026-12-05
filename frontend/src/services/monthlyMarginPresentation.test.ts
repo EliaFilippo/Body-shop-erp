@@ -51,3 +51,14 @@ describe('current monthly margin presentation (#254)', () => {
     expect(() => currentMonthlyMarginPresentation(fixture(), row, '2027-01-01')).toThrow('current month')
   })
 })
+
+  it('marks current periods and hourly rate provisional when the previous margin was estimated', () => {
+    const row = monthlyMarginLedger([
+      { monthKey: '2026-11', baseGoal: 500, marginProduced: 200, provisional: true },
+      { monthKey: '2026-12', baseGoal: 100, marginProduced: 0 },
+    ])[1]
+    const result = currentMonthlyMarginPresentation(fixture(), row, '2026-12-04')
+    expect(result.periods?.[2]).toMatchObject({ goal: 400, gap: 400, provisional: true })
+    expect(result.rate).toMatchObject({ remainingMargin: 400, partial: true })
+    expect(currentMonthlyMarginPresentation(fixture(), row, '2026-12-04', undefined, { day: '2026-11-30' }).periods?.[0].provisional).toBe(false)
+  })

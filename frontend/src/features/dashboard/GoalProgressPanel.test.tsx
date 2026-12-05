@@ -109,3 +109,18 @@ it('indica il margine disponibile senza avviso quando coincide con i dati comple
   expect(screen.getByText('Margine prodotto nel mese').parentElement?.textContent).toContain('30,00')
   expect(screen.queryByText('Stima parziale o non verificata')).toBeNull()
 })
+
+
+it('segnala il riporto e residuo provvisori senza confonderli con il margine corrente', () => {
+  const current = currentMonth()
+  const d = new Date(current + '-01T12:00:00Z')
+  d.setUTCMonth(d.getUTCMonth() - 1)
+  const row = monthlyMarginLedger([
+    { monthKey: d.toISOString().slice(0, 7), baseGoal: 100, marginProduced: 120, provisional: true },
+    { monthKey: current, baseGoal: 100, marginProduced: 30 },
+  ])[1]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByText('Riporto provvisorio · da confermare')).toBeTruthy()
+  expect(screen.getByText('Residuo provvisorio · da confermare')).toBeTruthy()
+  expect(screen.queryByText('Stima parziale o non verificata')).toBeNull()
+})

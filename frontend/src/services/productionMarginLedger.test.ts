@@ -34,7 +34,7 @@ describe('production margin ledger bridge (#254)', () => {
     const before = JSON.stringify(data)
     const result = productionMarginLedger(data, budgets, '2026-12-04', 0)
     expect(result[0]).toMatchObject({ marginProduced: 360, remaining: 140 })
-    expect(result[1]).toMatchObject({ carryIn: 140, marginProduced: 0, remaining: 240 })
+    expect(result[1]).toMatchObject({ carryIn: 140, marginProduced: 0, remaining: 240, carryProvisional: true, provisional: true })
     expect(JSON.stringify(data)).toBe(before)
     expect(productionMarginLedger(data, budgets, '2026-12-04', 0)).toEqual(result)
   })

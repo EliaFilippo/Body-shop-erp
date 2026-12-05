@@ -1,5 +1,5 @@
 import type { ErpData } from '../types'
-import { calculateGoalProgress, remainingWeeklyMarginGoals } from './goalProgress'
+import { calculateGoalProgress, goalWeekStart, remainingWeeklyMarginGoals } from './goalProgress'
 import { marginTargetRate } from './marginTargetRate'
 import type { monthlyMarginLedger } from './monthlyMarginLedger'
 import type { VehicleWork } from './productionPlanningState'
@@ -29,7 +29,15 @@ export function currentMonthlyMarginPresentation(
     ...data,
     plannerSettings: { ...data.plannerSettings, monthlyMarginGoal: row.target },
   }
-  const periods = calculateGoalProgress(projectedData, today, vehicleWork, selection)
+  const rawPeriods = calculateGoalProgress(projectedData, today, vehicleWork, selection)
+  const periods = rawPeriods.map(period => {
+    // Historical comparisons retain their own production quality. Current
+    // targets inherit uncertainty from the carried balance as well.
+    const currentPeriod = period.label === 'Mese' ||
+      (period.label === 'Oggi' && (!selection?.day || selection.day === today)) ||
+      (period.label === 'Settimana' && (!selection?.week || goalWeekStart(selection.week) === goalWeekStart(today)))
+    return currentPeriod && row.provisional ? { ...period, provisional: true } : period
+  })
   const monthly = periods[2]
   // Do not mix a stale ledger with a newer production feed (e.g. after a
   // completed phase or a cost correction). Rebuild the ledger first.

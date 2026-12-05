@@ -9,6 +9,8 @@ export interface MonthlyMarginInput {
   baseGoal: number | null
   marginProduced: number | null
   incomplete?: boolean
+  /** Known estimate, not a confirmed final margin. */
+  provisional?: boolean
 }
 
 const cents = (value: number | null) =>
@@ -22,11 +24,15 @@ function nextMonth(key: string) {
 export function monthlyMarginLedger(months: readonly MonthlyMarginInput[], openingCarry: number | null = 0) {
   let carry = cents(openingCarry)
   if (carry !== null) carry = Math.max(0, carry)
+  let carryProvisional = false
   let previous: string | undefined
   return [...months].sort((a, b) => a.monthKey.localeCompare(b.monthKey)).map(month => {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.monthKey)) throw new Error('Invalid margin ledger month')
     if (previous === month.monthKey) throw new Error('Duplicate margin ledger month')
-    if (previous && nextMonth(previous) !== month.monthKey) carry = null
+    if (previous && nextMonth(previous) !== month.monthKey) {
+      carry = null
+      carryProvisional = false
+    }
     previous = month.monthKey
     const base = cents(month.baseGoal)
     const actual = cents(month.marginProduced)
@@ -40,7 +46,10 @@ export function monthlyMarginLedger(months: readonly MonthlyMarginInput[], openi
       marginProduced: actual === null ? null : actual / 100,
       remaining: remaining === null ? null : remaining / 100,
       incomplete: remaining === null,
+      carryProvisional: carry !== null && carryProvisional,
+      provisional: carryProvisional || month.provisional === true,
     }
+    carryProvisional = remaining !== null && result.provisional
     carry = remaining
     return result
   })

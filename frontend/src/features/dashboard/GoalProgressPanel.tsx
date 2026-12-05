@@ -48,10 +48,10 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
     <div className="panel-head"><div><span className="eyebrow">MARGINE · IVA ESCLUSA</span><h3>Avanzamento del margine</h3></div></div>
     {monthlyLedgerRow !== undefined && <div className="planner-detail-summary-grid economic-grid" aria-label="Composizione obiettivo mensile">
       <div><span>Obiettivo base del mese</span><strong>{row?.baseGoal != null ? money.format(row.baseGoal) : 'Da verificare'}</strong></div>
-      <div><span>Riporto mesi precedenti</span><strong>{row?.carryIn != null ? money.format(row.carryIn) : 'Da verificare'}</strong></div>
+      <div><span>Riporto mesi precedenti</span><strong>{row?.carryIn != null ? money.format(row.carryIn) : 'Da verificare'}</strong>{row?.carryProvisional && <small>Riporto provvisorio · da confermare</small>}</div>
       <div><span>Margine prodotto nel mese</span><strong>{productionEstimate !== null ? money.format(productionEstimate) : 'Da verificare'}</strong>
         {productionEstimate !== null && !productionVerified && <small>Stima parziale o non verificata</small>}</div>
-      <div><span>Residuo mensile complessivo</span><strong>{!ledgerUnavailable && row?.remaining != null ? money.format(row.remaining) : 'Da verificare'}</strong></div>
+      <div><span>Residuo mensile complessivo</span><strong>{!ledgerUnavailable && row?.remaining != null ? money.format(row.remaining) : 'Da verificare'}</strong>{!ledgerUnavailable && row?.provisional && <small>Residuo provvisorio · da confermare</small>}</div>
     </div>}
     {ledgerUnavailable && <p role="status">Obiettivo con riporto non ancora verificabile: il residuo e la tariffa non sono calcolabili.</p>}
     {!ledgerUnavailable && <div className="owner-kpi-grid">
