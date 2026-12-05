@@ -42,6 +42,7 @@ export function currentMonthlyMarginPresentation(
   // Do not mix a stale ledger with a newer production feed (e.g. after a
   // completed phase or a cost correction). Rebuild the ledger first.
   if (monthly.incomplete || !monthly.hasMargin ||
+      (monthly.provisional && !row.provisional) ||
       Math.round(monthly.done * 100) !== Math.round(row.marginProduced * 100) ||
       Math.round(monthly.gap * 100) !== Math.round(row.remaining * 100)) return unavailable
   return {

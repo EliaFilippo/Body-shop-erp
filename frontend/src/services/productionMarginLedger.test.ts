@@ -61,3 +61,11 @@ describe('production margin ledger bridge (#254)', () => {
     expect(() => productionMarginLedger(data, [{ ...budgets[0], monthKey: '2027-01' }], '2026-12-04', 0)).toThrow('future')
   })
 })
+
+  it('does not carry a false historical surplus when a stable tablet operator identity is missing', () => {
+    const data = fixture()
+    data.jobs![0].phases[0].operatorAssignments![0].id = 'tablet:removed-martin'
+    const result = productionMarginLedger(data, budgets, '2026-12-04', 0)
+    expect(result[0]).toMatchObject({ marginProduced: null, incomplete: true, remaining: null })
+    expect(result[1]).toMatchObject({ carryIn: null, remaining: null, incomplete: true })
+  })

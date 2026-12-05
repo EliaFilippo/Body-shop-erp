@@ -62,3 +62,13 @@ describe('current monthly margin presentation (#254)', () => {
     expect(result.rate).toMatchObject({ remainingMargin: 400, partial: true })
     expect(currentMonthlyMarginPresentation(fixture(), row, '2026-12-04', undefined, { day: '2026-11-30' }).periods?.[0].provisional).toBe(false)
   })
+
+  it('rejects a stale confirmed ledger when live production is now provisional at the same amount', () => {
+    const data = fixture()
+    data.jobs = [{ id: 'open', status: 'In lavorazione', entryDate: '2026-12-01', taxableAmount: 40, lines: [],
+      materialActualCost: { amount: 0, at: '', note: '' }, phases: [{ id: 'p', name: 'Stuccatura', estimatedMinutes: 60, actualMinutes: 60,
+        status: 'Completata', notes: '', blockedReason: '', completedAt: '2026-12-04T09:00:00Z', tabletWorkedSeconds: 3600,
+        operatorAssignments: [{ id: 'tablet:external', operatorName: 'External', workedMinutes: 60, activityStatus: 'Concluso', startedAt: '2026-12-04T08:00:00Z', endedAt: '2026-12-04T09:00:00Z' }] }] }] as unknown as typeof data.jobs
+    const row = monthlyMarginLedger([{ monthKey: '2026-12', baseGoal: 100, marginProduced: 0 }])[0]
+    expect(currentMonthlyMarginPresentation(data, row, '2026-12-04')).toEqual({ row, periods: null, weekly: null, rate: null })
+  })
