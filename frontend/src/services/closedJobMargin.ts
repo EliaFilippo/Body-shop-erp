@@ -17,9 +17,10 @@ export function recordedPhaseLabor(phase: JobPhase, operators: PlannerOperator[]
     const name = assignment.operatorName.trim()
     const byId = operators.find(operator => assignment.id === 'tablet:' + operator.id)
     const byName = operators.filter(operator => operator.name.trim().toLowerCase() === name.toLowerCase())
-    const operator = byId ?? (byName.length === 1 ? byName[0] : undefined)
+    // A tablet assignment carries a stable identity; never reassign historic work by name.
+    const operator = assignment.id.startsWith('tablet:') ? byId : (byName.length === 1 ? byName[0] : undefined)
     return {
-      id: operator?.id ?? 'unmatched:' + name.toLowerCase(), name: operator?.name ?? name,
+      id: operator?.id ?? (assignment.id.startsWith('tablet:') ? 'unmatched:' + assignment.id : 'unmatched:' + name.toLowerCase()), name: operator?.name ?? name,
       seconds: assignment.workedMinutes * 60, rate: operator ? operatorHourlyCost(operator) : null,
     }
   })
