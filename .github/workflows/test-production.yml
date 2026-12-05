@@ -7,9 +7,14 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Production Supabase is PostgreSQL 17; retain 16 coverage as well.
+        postgres: [16, 17]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: integration-test-only
           POSTGRES_DB: production_test
