@@ -1276,7 +1276,22 @@ export interface JobWorkflowKpis {
   onTimeCompletionRate: number
 }
 
+/** Read-only margin ledger as of the real production date, never a revenue goal
+ * or a forecasted completion. Optional for older planner versions. */
+export interface MarginPlanningSnapshot {
+  asOf: string
+  monthKey: string
+  baseGoal: number | null
+  carryIn: number | null
+  target: number | null
+  marginProduced: number | null
+  remaining: number | null
+  incomplete: boolean
+  carryProvisional: boolean
+  provisional: boolean
+}
 export interface NightlyEconomicSnapshot {
+ margin?: MarginPlanningSnapshot
  observationStart?:string|null;observationDays?:number
  monthKey:string;plannedFor:string;asOf:string;monthlyGoal:number;realizedNetRevenue:number;residualRevenue:number
  productiveHours:number;paidHours:number;accruedOperatingCosts:number;payrollInMonthlyCosts:boolean

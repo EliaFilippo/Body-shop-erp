@@ -12,6 +12,17 @@ export function NightlyEconomicsPanel({snapshot:s}:{snapshot:NightlyEconomicSnap
    <div><span>Ore produttive residue stimate</span><strong>{hours(s.remainingProductiveHours)}</strong></div>
    <div><span>Fatturato netto ancora necessario</span><strong>{money(s.residualRevenue)}</strong></div>
   </div>
+  {s.margin && <section aria-label="Margine al ricalcolo notturno">
+   <h4>Margine prodotto · {s.margin.monthKey}</h4>
+   <div className="planner-detail-summary-grid economic-grid">
+    <div><span>Obiettivo base margine</span><strong>{money(s.margin.baseGoal)}</strong></div>
+    <div><span>Riporto precedente</span><strong>{money(s.margin.carryIn)}</strong></div>
+    <div><span>Margine prodotto</span><strong>{money(s.margin.marginProduced)}</strong></div>
+    <div><span>Residuo margine</span><strong>{money(s.margin.remaining)}</strong></div>
+   </div>
+   {(s.margin.incomplete || s.margin.provisional) && <small>Margine provvisorio o incompleto: non è un risultato definitivo.</small>}
+   <small>Fotografia al {new Date(s.margin.asOf).toLocaleString('it-IT',{timeZone:'Europe/Rome'})}; distinta dal fatturato e dalle stime di consegna.</small>
+  </section>}
   <p>Priorità ai box: scartare le vetture verniciate e asciutte, verniciare quelle pronte, incartare e preparare le successive. Poi consegna, margine e attesa.</p>
   <details><summary>Come vengono calcolati i valori</summary>
    <p>Obiettivo mensile {money(s.monthlyGoal)}; fatturato emesso IVA esclusa {money(s.realizedNetRevenue)}. Il fatturato residuo è ripartito sulle ore produttive ancora disponibili; il peso di ogni giornata segue i suoi turni e le assenze.</p>

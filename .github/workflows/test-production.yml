@@ -141,5 +141,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Type-check Edge Functions with pinned Deno
-        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts
+      - run: npm ci
+        working-directory: frontend
+      - name: Rebuild both planner bundles from shared sources
+        run: |
+          node scripts/build-nightly-planner.mjs
+          node scripts/build-completion-planner.mjs
+      - name: Type-check rebuilt Edge Functions with pinned Deno
+        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
+      - name: Preserve generated planner bundles for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-bundles
+          path: |
+            supabase/functions/nightly-planner/index.ts
+            supabase/functions/completion-planner/index.ts
+          retention-days: 7
+          if-no-files-found: error

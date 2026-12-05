@@ -1,5 +1,6 @@
 import { historicalRevenues, historicalCosts, withHistoricalHours, isRealizedInvoice } from './historicalActuals'
 import { monthlyPayrollActual } from './monthlyPayrollActual'
+import {serverMarginSnapshot} from './serverMarginSnapshot'
 import type {ErpData,NightlyEconomicSnapshot} from '../types'
 import type {ProductionPlanningState} from './productionPlanningState'
 import {addDays,isWorkingDate,workingMinutesForDate} from './workCalendar'
@@ -80,7 +81,8 @@ export function calculateNightlyEconomics(data:ErpData,state:ProductionPlanningS
  if(monthlyGoal<=0)warnings.push('Imposta l’obiettivo di fatturato mensile.')
  if(monthlyGoal>0&&monthlyFixedCosts>monthlyGoal)warnings.push('L’obiettivo mensile è inferiore ai costi mensili configurati.')
  if(remainingProductiveHours<=0&&residualRevenue>0)warnings.push('Nessuna capacità produttiva residua nel mese: obiettivo da ripianificare.')
- return {monthKey,plannedFor,asOf:state.serverNow,monthlyGoal,realizedNetRevenue,residualRevenue:round(residualRevenue),
+ const margin=serverMarginSnapshot(data,state)
+ return {...(margin?{margin}:{}),monthKey,plannedFor,asOf:state.serverNow,monthlyGoal,realizedNetRevenue,residualRevenue:round(residualRevenue),
   observationStart,observationDays:round(observedDays),productiveHours:round(productiveHours),paidHours:round(paidHours),accruedOperatingCosts:round(accruedCosts),payrollInMonthlyCosts,
   realHourlyCost:productiveHours>0&&monthlyFixedCosts>0&&!missingLaborCost?round(accruedCosts/productiveHours):null,
   targetHourlyRate,remainingProductiveHours:round(remainingProductiveHours),utilizationPercent:round(utilization*100),capacitySource:measured?'observed':'configured',
