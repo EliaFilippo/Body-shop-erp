@@ -3,7 +3,7 @@ import { phaseDisplayName } from './workCycle'
 import { calculateJobMaterialMargin } from './jobMaterialCosts'
 const valid=(n:unknown):n is number=>typeof n==='number'&&Number.isFinite(n)&&n>=0
 export function deliveredWorkPhases(job:RepairJob){
- return job.phases.filter(p=>p.name!=='Consegna'&&(!p.notRequired||(p.tabletWorkedSeconds??0)>0||p.operatorAssignments?.some(a=>a.endedAt&&a.workedMinutes>0)))
+ return job.phases.filter(p=>p.name!=='Consegna'&&(!p.notRequired||(p.tabletWorkedSeconds??0)>0||p.operatorAssignments?.some(a=>(a.endedAt&&a.workedMinutes>0)||(!a.endedAt&&a.activityStatus==='Attivo'))))
 }
 function assignmentOverlaps(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number]) {
  const startA=Date.parse(a.startedAt),startB=Date.parse(b.startedAt)
@@ -24,13 +24,14 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const tabletTotal=signed?Math.max(signedSeconds,tabletSeconds):tabletSeconds
  // Without attribution for the signed time an office entry could represent those same minutes.
  const attributed=Math.abs(tabletTotal-tabletSeconds)<=0.5
- const office=attributed?assignments.filter(a=>!a.id.startsWith('tablet:')&&!tablet.some(b=>
+ const independentOffice=assignments.filter(a=>!a.id.startsWith('tablet:')&&!tablet.some(b=>
   a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()&&assignmentOverlaps(a,b),
- )):[]
+ ))
+ const office=attributed?independentOffice:[]
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=closed.length===tablet.length+office.length
+ const allClosed=closed.length===tablet.length+office.length && !independentOffice.some(a=>!a.endedAt&&a.activityStatus==='Attivo')
  return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
