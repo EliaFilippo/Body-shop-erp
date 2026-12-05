@@ -942,6 +942,17 @@ function summarizeOperatorDay(data: ErpData, operatorId: string, date: string, t
   }
 }
 
+/** Only exempt a projected manual session, not an independent automatic or office booking. */
+export function programTaskUsesVirtualStation(
+  task: Pick<OperatorProgramTask, 'id' | 'manualOnlyStationWork'>,
+  phase?: Pick<JobPhase, 'manualOnlyStationWork'>,
+) {
+  if (task.id.startsWith('office-manual:')) return true
+  if (task.manualOnlyStationWork !== undefined) return task.manualOnlyStationWork !== true
+  // Older completion-planner rows identify running work explicitly.
+  return !(task.id.startsWith('running:') && phase?.manualOnlyStationWork === true)
+}
+
 function currentPaintReservations(data:ErpData,floor:string):PaintReservation[] {
  const reservations:PaintReservation[]=[]
  const {jobIds} = closedPlanningWork(data)
@@ -1320,6 +1331,7 @@ export function generateOperatorPrograms(data: ErpData, date = todayKey(), reaso
       const operatorName = state.operator.name.trim() || 'Operatore'
       const task: OperatorProgramTask = {
         id: `${item.independent ? 'early-phase:' : ''}${crypto.randomUUID()}`,
+        manualOnlyStationWork: manualOnly,
         operatorId: state.operator.id,
         operatorName,
         vehicleId: item.vehicle.id,
@@ -1531,11 +1543,16 @@ export function simulateEstimateProductionForecast(
   const forecastPaint=currentPaintReservations(data,`${firstAvailabilityDate}T00:00:00.000Z`)
   for(const program of basePrograms)for(const task of program.tasks??[]){
    if(isWashingPhase(task.phaseName)||task.vehicleId===syntheticVehicleId)continue
-   const phase=data.jobs?.find(job=>job.id===task.jobId)?.phases.find(item=>item.id===task.phaseId)
+   const phase=jobById.get(task.jobId)?.phases.find(item=>item.id===task.phaseId)
+   if(!programTaskUsesVirtualStation(task,phase))continue
    forecastPaint.push({jobId:task.jobId,startAt:task.startAt,endAt:new Date(new Date(task.endAt).getTime()+(task.phaseName==='Verniciatura'?Math.max(0,Number(phase?.technicalWaitMinutes??60)):0)*60_000).toISOString()})
   }
   const forecastWash=currentWashReservations(data,`${firstAvailabilityDate}T00:00:00.000Z`,(job,phase)=>addWorkingMinutes(`${firstAvailabilityDate}T00:00:00.000Z`,phaseResidualMinutes(phase,new Date().toISOString(),job),data.plannerSettings))
-  for(const program of basePrograms)for(const task of program.tasks??[])if(isWashingPhase(task.phaseName)&&task.vehicleId!==syntheticVehicleId)forecastWash.push({jobId:task.jobId,startAt:task.startAt,endAt:task.endAt})
+  for(const program of basePrograms)for(const task of program.tasks??[]){
+   if(!isWashingPhase(task.phaseName)||task.vehicleId===syntheticVehicleId)continue
+   const phase=jobById.get(task.jobId)?.phases.find(item=>item.id===task.phaseId)
+   if(programTaskUsesVirtualStation(task,phase))forecastWash.push({jobId:task.jobId,startAt:task.startAt,endAt:task.endAt})
+  }
   const phasePlans: SimulatedPhaseForecast[] = []
   const usesMinorTimes = input.lines.some(line => line.minorDamageTimes || line.manualPhaseTimes)
   const phaseSequence = input.selectedPhases === undefined && !usesMinorTimes ? estimatedPhaseSequence(input.lines)

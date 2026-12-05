@@ -196,10 +196,13 @@ function applyProductionPlanningState(data, state) {
   const jobs = (data.jobs ?? []).map((job) => {
     if (job.status === "Annullata") return job;
     const delivered = job.status === "Consegnata";
+    const closed = delivered || job.status === "Pronta consegna";
+    const closedAt = delivered ? job.deliveredAt : job.updatedAt;
+    const closedBy = delivered ? "Ufficio \xB7 Consegna" : "Ufficio \xB7 Chiusura";
     let jobChanged = false;
     let phases = [...job.phases];
     const history = [...job.history ?? []];
-    for (const definition of delivered ? [] : state.phaseStates ?? []) {
+    for (const definition of closed ? [] : state.phaseStates ?? []) {
       const p = definition.phase;
       if (definition.jobId !== job.id || !p?.id || !p.name || !p.serverWorkTracked || !["Da fare", "In lavorazione", "Completata", "Bloccata"].includes(p.status)) continue;
       const index = phases.findIndex((phase) => phase.id === p.id), base = index >= 0 ? phases[index] : void 0;
@@ -251,7 +254,7 @@ function applyProductionPlanningState(data, state) {
         changed = true;
       }
     }
-    if (delivered) {
+    if (closed) {
       for (const [id2, entries] of entriesByJob.get(job.id) ?? []) {
         const name = manualPhaseNames.get(id2);
         if (!name || phases.some((phase) => phase.id === id2) || entries.some((entry) => entry.runningSince) || !entries.some((entry) => entry.lastEndedAt)) continue;
@@ -261,9 +264,9 @@ function applyProductionPlanningState(data, state) {
           requiredSkill: name,
           status: "Completata",
           estimatedMinutes: 0,
-          completedAt: job.deliveredAt,
-          endedAt: job.deliveredAt,
-          completedByName: "Ufficio \xB7 Consegna",
+          completedAt: closedAt,
+          endedAt: closedAt,
+          completedByName: closedBy,
           actualMinutes: entries.reduce((total, entry) => total + entry.closedSeconds / 60, 0),
           notes: "",
           blockedReason: "",
@@ -281,9 +284,9 @@ function applyProductionPlanningState(data, state) {
       phases.sort((a, b) => order(a) - order(b));
     }
     phases = phases.map((phase) => {
-      if (!delivered && phase.status === "Completata" && !phase.serverWorkTracked) return phase;
+      if (!closed && phase.status === "Completata" && !phase.serverWorkTracked) return phase;
       const entries = entriesByJob.get(job.id)?.get(phase.id);
-      if (!entries || delivered && entries.some((entry) => entry.runningSince)) return phase;
+      if (!entries || closed && entries.some((entry) => entry.runningSince)) return phase;
       const assignments = entries.map((e) => ({
         id: "tablet:" + e.operatorId,
         operatorName: e.operatorName,
@@ -293,20 +296,21 @@ function applyProductionPlanningState(data, state) {
         activityStatus: e.runningSince ? "Attivo" : "Concluso"
       }));
       const operatorAssignments = [...(phase.operatorAssignments ?? []).filter((a) => !a.id.startsWith("tablet:")), ...assignments];
-      const deliveredExtra = delivered && phase.notRequired && assignments.some((a) => a.endedAt && a.workedMinutes > 0);
+      const closedExtra = closed && phase.notRequired && assignments.some((a) => a.endedAt && a.workedMinutes > 0);
       const next = { ...phase, operatorAssignments };
-      if (delivered) {
-        next.actualMinutes = Number.isFinite(phase.tabletWorkedSeconds) && phase.tabletWorkedSeconds >= 0 ? phase.tabletWorkedSeconds / 60 : operatorAssignments.reduce((total, assignment) => total + (assignment.endedAt ? assignment.workedMinutes : 0), 0);
+      if (closed) {
+        const signedSeconds = phase.tabletWorkedSeconds;
+        next.actualMinutes = typeof signedSeconds === "number" && Number.isFinite(signedSeconds) && signedSeconds >= 0 ? Math.max(signedSeconds / 60, assignments.reduce((total, assignment) => total + assignment.workedMinutes, 0)) : operatorAssignments.reduce((total, assignment) => total + (assignment.endedAt ? assignment.workedMinutes : 0), 0);
         next.serverWorkTracked = true;
-        if (deliveredExtra) Object.assign(next, {
+        if (closedExtra) Object.assign(next, {
           notRequired: false,
           manualExtra: true,
           manualWorkTracked: true,
           status: "Completata",
           remainingTimeUnknown: false,
-          completedAt: phase.completedAt ?? job.deliveredAt,
-          endedAt: phase.endedAt ?? job.deliveredAt,
-          completedByName: phase.completedByName ?? "Ufficio \xB7 Consegna"
+          completedAt: phase.completedAt ?? closedAt,
+          endedAt: phase.endedAt ?? closedAt,
+          completedByName: phase.completedByName ?? closedBy
         });
       } else if (phase.status === "Da fare") next.status = "In lavorazione";
       if (sameJson(next, phase)) return phase;
@@ -1277,6 +1281,7 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
       const operatorName = state.operator.name.trim() || "Operatore";
       const task = {
         id: `${item.independent ? "early-phase:" : ""}${crypto.randomUUID()}`,
+        manualOnlyStationWork: manualOnly,
         operatorId: state.operator.id,
         operatorName,
         vehicleId: item.vehicle.id,
@@ -1714,7 +1719,7 @@ function buildCompletionPlan(data, state, generation) {
       const finish = nextShift > clockNow ? new Date(Date.parse(clockNow) + minutes * 6e4).toISOString() : addWorkingMinutes(start, minutes, actual.plannerSettings, operator);
       availability.operators[operator.id] = [availability.operators[operator.id] ?? "", finish].sort().at(-1);
       end = [end, finish].sort().at(-1);
-      if (!waitingJobs.has(job.id)) fixed.push({ id: `running:${job.id}:${phase.id}:${operator.id}`, operatorId: operator.id, operatorName: operator.name, vehicleId: job.vehicleId ?? "", plate: job.plate, jobId: job.id, jobNumber: job.number, phaseId: phase.id, phaseName: phase.name, startAt: start, endAt: finish, plannedMinutes: minutes, priority: job.priority, reason: "Lavorazione gi\xE0 avviata \xB7 operatore mantenuto sulla vettura", panelNames: [], panelNotes: [], originalPlannedDate: day, scheduleDeltaMinutes: 0, isAdvancedFromFuture: false, overtimeMinutes: 0, revision });
+      if (!waitingJobs.has(job.id)) fixed.push({ id: `running:${job.id}:${phase.id}:${operator.id}`, manualOnlyStationWork: phase.manualOnlyStationWork === true, operatorId: operator.id, operatorName: operator.name, vehicleId: job.vehicleId ?? "", plate: job.plate, jobId: job.id, jobNumber: job.number, phaseId: phase.id, phaseName: phase.name, startAt: start, endAt: finish, plannedMinutes: minutes, priority: job.priority, reason: "Lavorazione gi\xE0 avviata \xB7 operatore mantenuto sulla vettura", panelNames: [], panelNotes: [], originalPlannedDate: day, scheduleDeltaMinutes: 0, isAdvancedFromFuture: false, overtimeMinutes: 0, revision });
     }
     availability.jobs[job.id] = [availability.jobs[job.id] ?? "", end].sort().at(-1);
     return { ...calendarPhase(phase), status: "Completata", completedAt: end, endedAt: end, operatorAssignments: [] };

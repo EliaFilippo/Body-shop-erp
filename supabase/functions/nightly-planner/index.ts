@@ -1361,6 +1361,7 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
       const operatorName = state.operator.name.trim() || "Operatore";
       const task = {
         id: `${item.independent ? "early-phase:" : ""}${crypto.randomUUID()}`,
+        manualOnlyStationWork: manualOnly,
         operatorId: state.operator.id,
         operatorName,
         vehicleId: item.vehicle.id,

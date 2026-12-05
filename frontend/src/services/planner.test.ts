@@ -13,6 +13,7 @@ import {
   moveVehicleWork,
   recalculateOperatorPrograms,
   simulateEstimateProductionForecast,
+  programTaskUsesVirtualStation,
   todayKey,
 } from './planner'
 import { addWorkingMinutes, getCompanyWorkingIntervals, nextWorkingInstant } from './workCalendar'
@@ -486,6 +487,20 @@ describe('visibilita commesse nel planner', () => {
   })
 })
 
+describe('provenienza delle prenotazioni virtuali nel preventivo', () => {
+  it('esclude solo le proiezioni manuali, preservando prenotazioni indipendenti e miste', () => {
+    const manual = { manualOnlyStationWork: true }
+    const mixed = { manualOnlyStationWork: false }
+    expect(programTaskUsesVirtualStation({ id: 'generated', ...manual }, manual)).toBe(false)
+    expect(programTaskUsesVirtualStation({ id: 'running:job:phase:operator' }, manual)).toBe(false)
+    expect(programTaskUsesVirtualStation({ id: 'running:job:phase:operator' }, mixed)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'generated', ...mixed }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'automatic' }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'office-manual:job', ...manual }, manual)).toBe(true)
+    expect(programTaskUsesVirtualStation({ id: 'running:legacy' })).toBe(true)
+  })
+})
+
 describe('simulazione previsione produzione preventivo', () => {
   const forecastLines = (phases: Array<{ name: string; minutes: number; skill?: string }>) => phases.map((phase, index) => ({
     id: `line-${index}`,
@@ -607,6 +622,63 @@ describe('simulazione previsione produzione preventivo', () => {
 
     expect(simulation.estimatedStartAt).toBe('2026-07-27T08:00:00.000Z')
     expect(simulation.phasePlans[0].operatorNames).toContain('Luca')
+  })
+
+  it('non rioccupa il lavaggio nel preventivo per una sessione manuale proiettata, ma conserva le ore operatore', () => {
+    const data = makeForecastData()
+    data.plannerSettings.operators.forEach(operator => { operator.skills = ['lavaggio'] })
+    const task = {
+      id: 'running:job:wash:op-1', operatorId: 'op-1', operatorName: 'Mario',
+      vehicleId: 'busy', plate: 'ZZ999ZZ', jobId: 'j-busy', jobNumber: 'COMM-00999',
+      phaseId: 'wash', phaseName: 'Lavaggio', startAt: '2026-07-27T08:00:00.000Z',
+      endAt: '2026-07-27T09:30:00.000Z', plannedMinutes: 90, priority: 'Normale' as const,
+      reason: 'Test', revision: 1, manualOnlyStationWork: true,
+    }
+    data.operatorPrograms = [{
+      date: '2026-07-27', operatorId: 'op-1', operatorName: 'Mario',
+      generatedAt: '2026-07-27T07:00:00.000Z', revision: 1, tasks: [task],
+    }]
+    const forecast = () => simulateEstimateProductionForecast(data, {
+      plate: 'AB123CD', referenceDate: '2026-07-27', lines: forecastLines([{ name: 'Lavaggio', minutes: 60 }]),
+    })
+    const manual = forecast()
+    expect(manual.phasePlans[0]).toMatchObject({
+      phaseName: 'Lavaggio', startAt: '2026-07-27T08:00:00.000Z', operatorIds: ['op-2'],
+    })
+    task.manualOnlyStationWork = false
+    const automatic = forecast()
+    expect(automatic.phasePlans[0].startAt).toBe('2026-07-27T09:30:00.000Z')
+  })
+
+  it('non riserva il box né l’asciugatura per una verniciatura manuale proiettata (#240)', () => {
+    const data = makeForecastData()
+    const template = data.plannerSettings.operators[0]
+    data.plannerSettings.operators = ['Mario', 'Luca', 'Anna', 'Paolo'].map((name, index) => ({
+      ...template, id: `op-${index + 1}`, name, skills: ['verniciatura', 'smontaggio'],
+    }))
+    data.operatorPrograms = data.plannerSettings.operators.slice(0, 3).map((operator, index) => ({
+      date: '2026-07-27', operatorId: operator.id, operatorName: operator.name,
+      generatedAt: '2026-07-27T07:00:00.000Z', revision: 1,
+      tasks: [{
+        id: `running:job-${index}:paint:${operator.id}`,
+        operatorId: operator.id, operatorName: operator.name,
+        vehicleId: `busy-${index}`, plate: `ZZ99${index}ZZ`, jobId: `job-${index}`,
+        jobNumber: `COMM-${index}`, phaseId: 'paint', phaseName: 'Verniciatura',
+        startAt: '2026-07-27T08:00:00.000Z', endAt: '2026-07-27T09:00:00.000Z',
+        plannedMinutes: 60, priority: 'Normale' as const, reason: 'Test', revision: 1,
+        manualOnlyStationWork: index === 2,
+      }],
+    }))
+    const forecast = () => simulateEstimateProductionForecast(data, {
+      plate: 'AB123CD', referenceDate: '2026-07-27',
+      lines: forecastLines([{ name: 'Smontaggio', minutes: 60 }]),
+    })
+    expect(forecast().phasePlans[0]).toMatchObject({
+      startAt: '2026-07-27T08:00:00.000Z', operatorIds: ['op-4'],
+    })
+    // The same third slot, if automatic/mixed, remains reserved until drying ends.
+    data.operatorPrograms[2].tasks[0].manualOnlyStationWork = false
+    expect(forecast().phasePlans[0].startAt).toBe('2026-07-27T10:00:00.000Z')
   })
 
   it('mantiene la prima disponibilita sullo stesso giorno quando esiste ancora capacita residua', () => {
