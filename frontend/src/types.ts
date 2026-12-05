@@ -622,7 +622,25 @@ export interface ManualOperatorDay {
   assignments: { operatorId: string; jobId: string; phaseId: string }[]
 }
 
+/** Explicitly verified inputs for the margin ledger; separate from invoice goals.
+ * Historic base targets are snapshots, never today's recurring costs.
+ * Confirmation concerns source coverage, not whether an estimate is final. */
+export interface MonthlyMarginCarryMonth {
+  monthKey: string
+  desiredProfit: number | null
+  budgetConfirmed: boolean
+  historicalBaseGoal: number | null
+  productionCoverageComplete: boolean
+  historicalProductionCoverageComplete: boolean
+}
+export interface MonthlyMarginCarrySettings {
+  startMonth: string
+  openingCarry: number | null
+  months: MonthlyMarginCarryMonth[]
+}
+
 export interface PlannerSettings {
+  monthlyMarginCarry?: MonthlyMarginCarrySettings
   manualOperatorDays?: ManualOperatorDay[]
   operatorProgramEditedAt?: string
   operatorDayExtensions?: OperatorDayExtension[]
