@@ -135,7 +135,7 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
     </div>
     <p><strong>Somma degli obiettivi settimanali: {money.format(breakdown.weeks.reduce((sum, week) => sum + week.amount, 0) + breakdown.unallocated)}</strong> · Residuo mensile: {money.format(target.remainingMargin)}</p>
     {breakdown.unallocated > 0 && <small>Attenzione: nessuna ora lavorativa disponibile. {money.format(breakdown.unallocated)} non sono assegnabili alle settimane: controlla turni e assenze.</small>}
-    {target.partial && <small>Importi provvisori: alcune fasi hanno costi incompleti.</small>}
+    {target.partial && <small>Importi provvisori: la produzione include costi stimati o dati ancora da completare.</small>}
   </section>}
   {target && <MarginTargetRatePanel target={target} />}
   </>
