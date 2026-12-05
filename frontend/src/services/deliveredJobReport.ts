@@ -24,7 +24,25 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const signedSeconds=phase.tabletWorkedSeconds
  const signed=valid(signedSeconds)
  const assignments=(phase.operatorAssignments??[]).filter(a=>!unusedRemoval(a))
- const tablet=assignments.filter(a=>a.id.startsWith('tablet:'))
+ // Server tablet entries are aggregates per operator and phase, not individual
+ // sessions. Duplicate stable IDs must not inflate person-time or labor costs.
+ const tabletRows=assignments.filter(a=>a.id.startsWith('tablet:'))
+ const byTabletId=new Map<string,typeof tabletRows>()
+ for(const row of tabletRows) {
+  const group=byTabletId.get(row.id)??[]
+  group.push(row)
+  byTabletId.set(row.id,group)
+ }
+ let conflictingTablet=false
+ const tablet=[...byTabletId.values()].flatMap(group=>{
+  const first=group[0]
+  if(group.every(row=>row.operatorName===first.operatorName&&row.startedAt===first.startedAt&&
+   row.endedAt===first.endedAt&&row.workedMinutes===first.workedMinutes&&row.activityStatus===first.activityStatus)) return [first]
+  // Conflicting aggregate copies need reconciliation. Keep the signed phase
+  // total (if present), but don't choose or add disputed operator durations.
+  conflictingTablet=true
+  return []
+ })
  const closedTablet=tablet.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const tabletSeconds=closedTablet.reduce((sum,a)=>sum+a.workedMinutes*60,0)
  const tabletTotal=signed?Math.max(signedSeconds,tabletSeconds):tabletSeconds
@@ -33,7 +51,7 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const officeAssignments=assignments.filter(a=>!a.id.startsWith('tablet:'))
  const sameName=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
   a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()
- const overlapsTablet=(a: JobPhase['operatorAssignments'][number])=>tablet.filter(b=>sameName(a,b)&&assignmentOverlaps(a,b))
+ const overlapsTablet=(a: JobPhase['operatorAssignments'][number])=>(conflictingTablet?tabletRows:tablet).filter(b=>sameName(a,b)&&assignmentOverlaps(a,b))
  // An exact closed mirror can be excluded. Partial overlaps, ambiguous identities
  // or unfinished records must not silently disappear from the historical totals.
  const exactMirror=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
@@ -49,7 +67,7 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
+ const allClosed=!conflictingTablet&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
  return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
