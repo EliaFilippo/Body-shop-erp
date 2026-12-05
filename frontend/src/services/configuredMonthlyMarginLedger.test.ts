@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyData } from './erp'
-import { configuredMonthlyMarginLedger } from './configuredMonthlyMarginLedger'
+import { configuredMonthlyMarginLedger, effectiveMarginTargetRate, snapshotCurrentMarginBudget } from './configuredMonthlyMarginLedger'
 import type { MonthlyMarginCarryMonth } from '../types'
 
 const month = (monthKey: string, overrides: Partial<MonthlyMarginCarryMonth> = {}): MonthlyMarginCarryMonth => ({
@@ -53,5 +53,23 @@ describe('configured monthly margin ledger (#254)', () => {
   })
   it('keeps existing users in legacy mode until configured', () => {
     expect(configuredMonthlyMarginLedger(structuredClone(emptyData), '2026-12-05')).toBeUndefined()
+  })
+})
+
+describe('configured rate and base snapshot (#254)', () => {
+  it('snapshots only the current base and preserves historical settings', () => {
+    const data = fixture()
+    const previous = data.plannerSettings.monthlyMarginCarry!.months[0]
+    const next = snapshotCurrentMarginBudget(data.plannerSettings, '2026-12-05')
+    expect(next.monthlyMarginCarry!.months[0]).toEqual(previous)
+    expect(next.monthlyMarginCarry!.months[1].historicalBaseGoal).toBe(250)
+    expect(data.plannerSettings.monthlyMarginCarry!.months[1].historicalBaseGoal).toBe(100)
+    expect(next.monthlyMarginGoal).toBe(9999)
+    expect(snapshotCurrentMarginBudget(next, '2026-12-05')).toBe(next)
+  })
+  it('never falls back to the legacy margin rate for incomplete configured carry', () => {
+    const data = fixture()
+    data.plannerSettings.monthlyMarginCarry!.openingCarry = null
+    expect(effectiveMarginTargetRate(data, '2026-12', '2026-12-05')).toBeNull()
   })
 })

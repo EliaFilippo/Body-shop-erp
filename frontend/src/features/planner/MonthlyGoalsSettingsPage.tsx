@@ -1,5 +1,7 @@
 import type { VehicleWork } from '../../services/productionPlanningState'
 import { MonthlyPayrollActuals } from './MonthlyPayrollActuals'
+import { MonthlyMarginCarrySettingsPanel } from './MonthlyMarginCarrySettingsPanel'
+import { snapshotCurrentMarginBudget } from '../../services/configuredMonthlyMarginLedger'
 import { useMemo, useState } from 'react'
 import { MoneyInput } from '../../components/MoneyInput'
 import { calculateEconomicGoalSnapshot } from '../../services/economic'
@@ -40,6 +42,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
     setDraft((current) => ({
       ...live,
       monthlyGoalHistory: current.monthlyGoalHistory,
+      monthlyMarginCarry: current.monthlyMarginCarry,
       ...(month === monthKey() ? {} : {
         monthlyRevenueGoalMode: record?.goalMode ?? live.monthlyRevenueGoalMode ?? 'automatic',
         monthlyRevenueGoalSuggested: record?.suggestedRevenueGoal ?? record?.revenueGoal ?? live.monthlyRevenueGoalSuggested,
@@ -120,12 +123,13 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
 
     // Editing a historical budget must not replace the live month or unrelated
     // settings with the old month's draft. Keep all records for carry recomputation.
-    const persisted = selectedMonth === monthKey() ? nextDraft : {
+    const persisted = snapshotCurrentMarginBudget(selectedMonth === monthKey() ? nextDraft : {
       ...data.plannerSettings,
+      monthlyMarginCarry: draft.monthlyMarginCarry,
       monthlyGoalHistory: nextHistory,
-    }
+    })
     onSave(persisted)
-    setDraft((current) => ({ ...current, ...nextDraft, monthlyGoalHistory: nextHistory }))
+    setDraft((current) => ({ ...current, ...nextDraft, monthlyMarginCarry: persisted.monthlyMarginCarry, monthlyGoalHistory: nextHistory }))
     setSaved(true)
   }
 
@@ -134,6 +138,8 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
     {saved && <div className="toast success">Obiettivi mensili salvati e storicizzati.</div>}
 
     <MonthlyPayrollActuals data={data} vehicleWork={vehicleWork} onSave={onSave} />
+    <MonthlyMarginCarrySettingsPanel config={draft.monthlyMarginCarry} currentMonth={monthKey()}
+      onChange={config => { setDraft(current => ({ ...current, monthlyMarginCarry: config })); setSaved(false) }} />
     <section className="panel form-grid planner-config">
       <label>Mese di riferimento<select value={selectedMonth} onChange={(event) => openMonth(event.target.value)}>{options.map((month) => <option value={month} key={month}>{month}</option>)}</select></label>
       <label>Modalità obiettivo<div className="segmented"><button className={draft.monthlyRevenueGoalMode !== 'custom' ? 'active' : ''} onClick={() => updateMode('automatic')} type="button">Automatico</button><button className={draft.monthlyRevenueGoalMode === 'custom' ? 'active' : ''} onClick={() => updateMode('custom')} type="button">Personalizzato</button></div></label>

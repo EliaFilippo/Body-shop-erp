@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { marginTargetRate } from '../../services/marginTargetRate'
+import { configuredMonthlyMarginLedger } from '../../services/configuredMonthlyMarginLedger'
 import { currentMonthlyMarginPresentation } from '../../services/monthlyMarginPresentation'
 import type { monthlyMarginLedger } from '../../services/monthlyMarginLedger'
 import { MarginTargetRatePanel } from './MarginTargetRatePanel'
@@ -27,7 +28,11 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
   const day = selectedDay ?? today
   const week = selectedWeek ?? monday
   const legacyPeriods = useMemo(() => calculateGoalProgress(data, today, vehicleWork, { day, week }), [data, today, vehicleWork, day, week])
-  const row = monthlyLedgerRow?.monthKey === today.slice(0, 7) ? monthlyLedgerRow : undefined
+  const configuredRow = useMemo(() => monthlyLedgerRow === undefined
+    ? configuredMonthlyMarginLedger(data, today, vehicleWork)?.find(item => item.monthKey === today.slice(0, 7))
+    : undefined, [data, today, vehicleWork, monthlyLedgerRow])
+  const suppliedRow = monthlyLedgerRow ?? configuredRow
+  const row = suppliedRow?.monthKey === today.slice(0, 7) ? suppliedRow : undefined
   const presentation = useMemo(() => row ? currentMonthlyMarginPresentation(data, row, today, vehicleWork, { day, week }) : null, [data, row, today, vehicleWork, day, week])
   const periods = presentation?.periods ?? legacyPeriods
   const liveMonth = legacyPeriods[2]
@@ -39,14 +44,15 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
   const productionEstimate = liveMonth.hasMargin ? liveMonth.done : null
   // Once ledger mode is supplied, never fall back to a base-only tariff or
   // residual during a missing/stale month or incomplete historical coverage.
-  const ledgerUnavailable = monthlyLedgerRow !== undefined && !presentation?.periods
-  const target = useMemo(() => monthlyLedgerRow !== undefined ? presentation?.rate ?? null : marginTargetRate(data, today.slice(0, 7), today, periods[2]), [data, today, periods, monthlyLedgerRow, presentation])
+  const ledgerEnabled = monthlyLedgerRow !== undefined || data.plannerSettings.monthlyMarginCarry !== undefined
+  const ledgerUnavailable = ledgerEnabled && !presentation?.periods
+  const target = useMemo(() => ledgerEnabled ? presentation?.rate ?? null : marginTargetRate(data, today.slice(0, 7), today, periods[2]), [data, today, periods, ledgerEnabled, presentation])
   const breakdown = useMemo(() => presentation?.weekly ?? remainingWeeklyMarginGoals(data, today, target?.remainingMargin ?? 0), [data, today, target?.remainingMargin, presentation])
 
   return <>
   <section className="panel" aria-label="Avanzamento obiettivi di margine">
     <div className="panel-head"><div><span className="eyebrow">MARGINE · IVA ESCLUSA</span><h3>Avanzamento del margine</h3></div></div>
-    {monthlyLedgerRow !== undefined && <div className="planner-detail-summary-grid economic-grid" aria-label="Composizione obiettivo mensile">
+    {ledgerEnabled && <div className="planner-detail-summary-grid economic-grid" aria-label="Composizione obiettivo mensile">
       <div><span>Obiettivo base del mese</span><strong>{row?.baseGoal != null ? money.format(row.baseGoal) : 'Da verificare'}</strong></div>
       <div><span>Riporto mesi precedenti</span><strong>{row?.carryIn != null ? money.format(row.carryIn) : 'Da verificare'}</strong>{row?.carryProvisional && <small>Riporto provvisorio · da confermare</small>}</div>
       <div><span>Margine prodotto nel mese</span><strong>{productionEstimate !== null ? money.format(productionEstimate) : 'Da verificare'}</strong>

@@ -1,4 +1,6 @@
-import type { ErpData, MonthlyMarginCarrySettings } from '../types'
+import type { ErpData, MonthlyMarginCarrySettings, PlannerSettings } from '../types'
+import { marginTargetRate } from './marginTargetRate'
+import { currentMonthlyMarginPresentation } from './monthlyMarginPresentation'
 import { monthlyOverheadBudget } from './monthlyOverheadBudget'
 import { productionMarginLedger, type MonthlyMarginBudget } from './productionMarginLedger'
 import type { VehicleWork } from './productionPlanningState'
@@ -52,4 +54,38 @@ export function configuredMonthlyMarginLedger(
   return productionMarginLedger(data, budgets, today,
     validAmount(config.openingCarry) ? config.openingCarry : null,
     { [current]: vehicleWork })
+}
+
+const romeDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/** Archive the current base whenever the owner saves costs or margin settings.
+ * No rollover mutation is performed by a reader or planner. Historical
+ * production coverage still needs separate verification. */
+export function snapshotCurrentMarginBudget(settings: PlannerSettings, today = romeDate.format(new Date())): PlannerSettings {
+  const config = settings.monthlyMarginCarry
+  const monthKey = today.slice(0, 7)
+  const records = config?.months.filter(month => month.monthKey === monthKey) ?? []
+  if (!config || records.length !== 1) return settings
+  const record = records[0]
+  const budget = monthlyOverheadBudget({
+    monthKey,
+    costs: settings.internalCostSettings?.monthlyCostItems ?? null,
+    desiredProfit: record.desiredProfit,
+    coverageComplete: record.budgetConfirmed === true,
+  })
+  if (record.historicalBaseGoal === budget.baseGoal) return settings
+  return { ...settings, monthlyMarginCarry: { ...config, months: config.months.map(month =>
+    month.monthKey === monthKey ? { ...month, historicalBaseGoal: budget.baseGoal } : month) } }
+}
+
+/** All interactive margin tariffs use the same ledger as the dashboard.
+ * An explicitly configured but incomplete ledger must never silently use the
+ * legacy base-only rate. Revenue targets remain separate. */
+export function effectiveMarginTargetRate(data: ErpData, monthKey: string,
+  today = romeDate.format(new Date()), vehicleWork?: readonly VehicleWork[]) {
+  if (monthKey !== today.slice(0, 7)) return null
+  const ledger = configuredMonthlyMarginLedger(data, today, vehicleWork)
+  if (ledger === undefined) return marginTargetRate(data, monthKey, today, undefined, vehicleWork)
+  const row = ledger.find(item => item.monthKey === monthKey)
+  return row ? currentMonthlyMarginPresentation(data, row, today, vehicleWork).rate : null
 }
