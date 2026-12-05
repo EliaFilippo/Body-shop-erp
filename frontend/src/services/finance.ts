@@ -457,7 +457,15 @@ export function createInvoice(
   const agreedTerms = vehicles.map(vehicle => (data.estimates ?? []).find(estimate => estimate.status === 'Approvato' && (estimate.vehicleId === vehicle.id || (data.jobs ?? []).some(job => job.estimateId === estimate.id && job.vehicleId === vehicle.id)))?.paymentTerms)
   const firstTerms = agreedTerms[0]
   if (agreedTerms.some(terms => JSON.stringify(terms && { method: terms.method, days: terms.days, endOfMonth: terms.endOfMonth, expectedCollectionDate:terms.expectedCollectionDate,atDelivery:terms.atDelivery }) !== JSON.stringify(firstTerms && { method: firstTerms.method, days: firstTerms.days, endOfMonth: firstTerms.endOfMonth,expectedCollectionDate:firstTerms.expectedCollectionDate,atDelivery:firstTerms.atDelivery }))) throw new Error('Le vetture hanno condizioni di pagamento diverse: emetti fatture separate.')
-  const dueDate = (firstTerms?.expectedCollectionDate || (firstTerms?.atDelivery?expectedPaymentDate(firstTerms,vehicles[0]?.deliveryDate||vehicles[0]?.requestedDeliveryDate):'')) || calculateDueDate(issueDate, firstTerms?.days ?? customer.paymentDays ?? data.financeSettings.defaultPaymentDays, firstTerms?.endOfMonth ?? customer.endOfMonth)
+  // Identical payment terms can still produce different due dates, e.g.
+  // payment on delivery for vehicles delivered on different days.
+  const dueDates = vehicles.map((vehicle, index) => {
+    const terms = agreedTerms[index]
+    return (terms?.expectedCollectionDate || (terms?.atDelivery ? expectedPaymentDate(terms, vehicle.deliveryDate || vehicle.requestedDeliveryDate) : ''))
+      || calculateDueDate(issueDate, terms?.days ?? customer.paymentDays ?? data.financeSettings.defaultPaymentDays, terms?.endOfMonth ?? customer.endOfMonth)
+  })
+  const dueDate = dueDates[0]
+  if (dueDates.some(date => date !== dueDate)) throw new Error('Le vetture hanno scadenze di pagamento diverse: emetti fatture separate.')
   const timestamp = now()
   const invoice: Invoice = {
     id: id(), customerId: customer.id, number: input.number.trim(), issueDate, dueDate,
