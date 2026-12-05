@@ -72,7 +72,7 @@ function ArchivedJob({ job, operators, vehicle, jobs, settings, hourlyTarget }: 
       <div className="summary-card"><span>Ore previste</span><strong>{reportDuration(report.plannedSeconds)}</strong></div>
       <div className="summary-card">
         <span>Ore registrate</span><strong>{report.complete || report.workedSeconds > 0 ? reportDuration(report.workedSeconds) : 'Da registrare'}</strong>
-        {report.missing > 0 && <small>{report.missing} fasi senza tempi registrati</small>}
+        {report.missing > 0 && <small>{report.missing} fasi con tempi mancanti o non conclusi</small>}
       </div>
       <div className="summary-card"><span>Materiali stimati · IVA esclusa</span><strong>{currency.format(report.materials.estimatedMaterials)}</strong></div>
       <div className="summary-card"><span>Materiali a consuntivo · IVA esclusa</span><strong>{actual ? currency.format(actual.amount) : 'Da registrare'}</strong>
@@ -132,13 +132,13 @@ export function ArchivedLabor({ job, operators, finalized = false }: { job: Repa
   return <section aria-label="Costo della manodopera registrata">
     <h4>Costo manodopera sulla vettura</h4>
     <div className="summary-grid"><div className="summary-card">
-      <span>Costo totale operatori · ore registrate</span>
+      <span>Costo operatori stimato · ore registrate</span>
       <strong>{labor.laborCents === null ? 'Costo non determinabile' : currency.format(labor.laborCents / 100)}</strong>
       {labor.laborCents === null && <small>Subtotale calcolabile: {currency.format(labor.availableLaborCents / 100)}. Mancano tempi, attribuzioni o costi orari.</small>}
-      <small>Ore registrate × costo orario impostato per ciascun operatore, inclusi gli esterni. Il margine sopra usa questi stessi costi effettivi.</small>
+      <small>Ore registrate × costo orario attualmente impostato per ciascun operatore, inclusi gli esterni. Senza una tariffa storica verificata, il costo e il margine sono stime, anche quando tutti i tempi sono disponibili.</small>
     </div></div>
     {labor.operatorLabor.length > 0 ? <div className="table-wrap"><table>
-      <thead><tr><th>Operatore</th><th>Ore registrate</th><th>Costo sulla vettura</th></tr></thead>
+      <thead><tr><th>Operatore</th><th>Ore registrate</th><th>Costo stimato sulla vettura</th></tr></thead>
       <tbody>{labor.operatorLabor.map(worker => <tr key={worker.id}>
         <th scope="row">{worker.name}</th><td>{reportDuration(worker.seconds)}</td>
         <td>{worker.costCents === null ? 'Costo orario da impostare' : currency.format(worker.costCents / 100)}</td>
@@ -159,7 +159,7 @@ export function ArchivedOperatingProfit({vehicle,job,jobs,settings}:{vehicle:Veh
       {amount!==null && <b>{amount>0?'Positivo':amount<0?'Negativo':'In pareggio'}{contributionPercent!==null?` · ${contributionPercent.toLocaleString('it-IT',{maximumFractionDigits:2})}%`:''}</b>}
       {job.status === 'Consegnata' && <small>Vettura consegnata · lavorazioni chiuse. Eventuali dati mancanti riguardano il consuntivo economico.</small>}
 
-      <small>Le spese generali sono già comprese nell’obiettivo mensile e non vengono sottratte da questo margine. Il personale viene sottratto una sola volta: ore registrate × costo orario di ogni operatore. Questo margine serve a coprire l’obiettivo; non è un utile netto dopo tutte le spese.</small>
+      <small>Le spese generali sono già comprese nell’obiettivo mensile e non vengono sottratte da questo margine. Il personale viene sottratto una sola volta: ore registrate × costo orario attualmente impostato per ogni operatore. Il costo storico della manodopera resta da verificare. Questo margine serve a coprire l’obiettivo; non è un utile netto dopo tutte le spese.</small>
       {(result.materialsEstimated||result.partsEstimated||result.otherEstimated) && <small>Stima parziale: alcuni materiali, ricambi o costi diretti sono ancora preventivati.</small>}
       {result.missing.length>0 && <small>Dati da completare: {result.missing.join('; ')}.</small>}
     </div></div>
@@ -167,7 +167,7 @@ export function ArchivedOperatingProfit({vehicle,job,jobs,settings}:{vehicle:Veh
       <tr><th>Ricavo · IVA esclusa</th><td>{money(result.revenueCents)}</td></tr>
       <tr><th>Materiali</th><td>{money(result.materialCents)}</td></tr>
       <tr><th>Ricambi</th><td>{money(result.partsCents)}</td></tr>
-      <tr><th>Manodopera effettiva</th><td>{money(result.laborCents)}</td></tr>
+      <tr><th>Manodopera a tariffa attuale (stima)</th><td>{money(result.laborCents)}</td></tr>
       <tr><th>Altri costi diretti</th><td>{money(result.otherCents)}</td></tr>
       <tr><th>Margine disponibile per l’obiettivo</th><td>{money(amount)}</td></tr>
     </tbody></table></div>
