@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { GoalProgressPanel } from './GoalProgressPanel'
+import { calculateGoalProgress } from '../../services/goalProgress'
 import { emptyData } from '../../services/erp'
 import { monthlyMarginLedger } from '../../services/monthlyMarginLedger'
 
@@ -9,10 +10,10 @@ vi.mock('../../services/goalProgress', async importOriginal => {
   const original = await importOriginal<typeof import('../../services/goalProgress')>()
   return {
     ...original,
-    calculateGoalProgress: () => [{ label: 'Oggi', goal: 694.14, done: 885.68, gap: 0,
+    calculateGoalProgress: vi.fn(() => [{ label: 'Oggi', goal: 694.14, done: 885.68, gap: 0,
       hasMargin: true, provisional: true, incomplete: false },
       { label: 'Settimana', goal: 100, done: 30, gap: 70, hasMargin: true, provisional: false, incomplete: false },
-      { label: 'Mese', goal: 100, done: 30, gap: 70, hasMargin: true, provisional: false, incomplete: false }],
+      { label: 'Mese', goal: 100, done: 30, gap: 70, hasMargin: true, provisional: false, incomplete: false }]),
   }
 })
 vi.mock('../../services/marginTargetRate', () => ({ marginTargetRate: () => null }))
@@ -60,4 +61,14 @@ it('mostra il residuo verificato senza modificare le impostazioni del gestionale
   expect(screen.getByRole('progressbar', { name: 'Avanzamento mese' })).toBeTruthy()
   expect(screen.queryByRole('status')).toBeNull()
   expect(JSON.stringify(emptyData)).toBe(before)
+})
+
+it('shows a monthly loss to recover at zero target without dividing by zero', () => {
+  const periods = calculateGoalProgress(emptyData)
+  vi.mocked(calculateGoalProgress).mockReturnValueOnce(periods.map(period => period.label === 'Mese'
+    ? { ...period, goal: 0, done: -40, gap: 40 } : period))
+  render(<GoalProgressPanel data={emptyData} />)
+  const card = screen.getByText('Perdita da recuperare').parentElement
+  expect(card?.textContent).toContain('40,00')
+  expect(screen.queryByRole('progressbar', { name: 'Avanzamento mese' })).toBeNull()
 })
