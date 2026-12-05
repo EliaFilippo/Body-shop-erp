@@ -198,3 +198,31 @@ describe('removed assignment history (#260)', () => {
   }
  })
 })
+
+describe('ambiguous overlapping office history (#260)', () => {
+ it('does not silently certify partially overlapping or unfinished work as an exact tablet duplicate', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  const office = { ...tablet, id: 'office-a' }
+  for (const ambiguous of [
+   { ...office, startedAt: '2026-10-26T07:30:00Z', workedMinutes: 90 },
+   { ...office, endedAt: undefined, activityStatus: 'Attivo' as const },
+   { ...office, workedMinutes: 45 },
+  ]) {
+   job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, ambiguous] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, availableLaborCents: 3000, marginCents: null })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('still counts an exact closed office mirror only once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet, id: 'office-mirror' }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600, missing: 0 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+})
