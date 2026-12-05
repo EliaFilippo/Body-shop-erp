@@ -131,3 +131,144 @@ describe('closed job margin', () => {
   expect(closedJobMargin(job, [internal(30)]).marginCents).toBe(47000)
  })
 })
+
+describe('closed labor integrity (#260)', () => {
+ it('does not silently omit an unfinished assignment from a retired optional phase', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const active = { ...tabletWork('a', 'A', 0), endedAt: undefined, activityStatus: 'Attivo' as const }
+  job.phases = [paidPhase(3600), phase('retired', { notRequired: true, operatorAssignments: [active] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborCents: null, availableLaborCents: 3000, phasesWithoutTime: ['retired'] })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+ it('keeps time incomplete when unattributed signed time coexists with an unfinished independent office assignment', () => {
+  const job = makeReportJob()
+  const activeOffice = { ...tabletWork('b', 'B', 0), id: 'office-b', endedAt: undefined, activityStatus: 'Attivo' as const }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [activeOffice] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+ })
+ it('never prices a missing historical tablet identity with a different operator of the same name', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tabletWork('former', 'A', 60)] })]
+  const result = closedJobMargin(job, [internal(30)])
+  expect(result).toMatchObject({ laborCents: null, laborComplete: false, marginCents: null, operatorLabor: [{ id: 'unmatched:tablet:former', name: 'A', seconds: 3600, costCents: null }] })
+  expect(closedJobMargin(job, [{ ...internal(25), id: 'former', name: 'Renamed' }, internal(30)]).laborCents).toBe(2500)
+ })
+ it('keeps a retired phase with inconsistent closed history visible instead of assuming zero cost', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const broken = { ...tabletWork('a', 'A', 0), workedMinutes: -1 }
+  const removed = { ...tabletWork('a', 'A', 0), endedAt: undefined, activityStatus: 'Rimosso' as const }
+  job.phases = [paidPhase(3600), phase('retired-broken', { notRequired: true, operatorAssignments: [broken] }), phase('retired-unused', { notRequired: true, operatorAssignments: [removed] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborCents: null, availableLaborCents: 3000, phasesWithoutTime: ['retired-broken'] })
+ })
+ it('does not certify signed time while an independent office record has an invalid duration or missing closure', () => {
+  const job = makeReportJob()
+  const office = { ...tabletWork('b', 'B', 0), id: 'office-b' }
+  for (const broken of [{ ...office, workedMinutes: -1 }, { ...office, endedAt: undefined }]) {
+   job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [broken] })]
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+  }
+ })
+})
+
+describe('removed assignment history (#260)', () => {
+ it('does not make a completed phase incomplete merely because an unused office assignment was removed', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const removed = { ...tabletWork('b', 'B', 0), id: 'office-removed', endedAt: undefined, activityStatus: 'Rimosso' as const }
+  job.phases = [paidPhase(3600)]
+  job.phases[0].operatorAssignments.push(removed)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600, missing: 0 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000 })
+ })
+ it('keeps removed assignments with invalid or positive unclosed time unresolved', () => {
+  const job = makeReportJob()
+  const removed = { ...tabletWork('b', 'B', 0), id: 'office-removed', endedAt: undefined, activityStatus: 'Rimosso' as const }
+  for (const workedMinutes of [-1, Number.NaN, 15]) {
+   job.phases = [paidPhase(3600), phase('retired', { notRequired: true, operatorAssignments: [{ ...removed, workedMinutes }] })]
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+  }
+ })
+})
+
+describe('ambiguous overlapping office history (#260)', () => {
+ it('does not silently certify partially overlapping or unfinished work as an exact tablet duplicate', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  const office = { ...tablet, id: 'office-a' }
+  for (const ambiguous of [
+   { ...office, startedAt: '2026-10-26T07:30:00Z', workedMinutes: 90 },
+   { ...office, endedAt: undefined, activityStatus: 'Attivo' as const },
+   { ...office, workedMinutes: 45 },
+  ]) {
+   job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, ambiguous] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, availableLaborCents: 3000, marginCents: null })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('still counts an exact closed office mirror only once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet, id: 'office-mirror' }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600, missing: 0 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+})
+
+describe('duplicate tablet aggregates (#260)', () => {
+ it('counts exact repeated stable tablet aggregates only once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+ it('keeps signed time but does not price conflicting copies of the same stable aggregate', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet, workedMinutes: 45 }] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 0 })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
+
+describe('duplicate office assignment IDs (#260)', () => {
+ it('counts exact repeated office records with the same stable ID once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 60), id: 'office-a' }
+  job.phases = [phase('a', { operatorAssignments: [office, { ...office }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+ it('does not certify conflicting copies of an office assignment even when tablet time is valid', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('b', 'B', 30), id: 'office-b' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [
+   tabletWork('a', 'A', 60), office, { ...office, workedMinutes: 45 },
+  ] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 3000,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
