@@ -72,3 +72,17 @@ it('shows a monthly loss to recover at zero target without dividing by zero', ()
   expect(card?.textContent).toContain('40,00')
   expect(screen.queryByRole('progressbar', { name: 'Avanzamento mese' })).toBeNull()
 })
+
+it('shows recovery allocated to today and this week even if their rolling targets are negative', () => {
+  const periods = calculateGoalProgress(emptyData)
+  vi.mocked(calculateGoalProgress).mockReturnValueOnce(periods.map(period => period.label === 'Oggi'
+    ? { ...period, goal: -36, done: -40, gap: 4, provisional: false }
+    : period.label === 'Settimana' ? { ...period, goal: -20, done: -40, gap: 20 } : period))
+  render(<GoalProgressPanel data={emptyData} />)
+  const recoveryCards = screen.getAllByText('Perdita da recuperare').map(label => label.parentElement?.textContent)
+  expect(recoveryCards).toHaveLength(2)
+  expect(recoveryCards[0]).toContain('4,00')
+  expect(recoveryCards[1]).toContain('20,00')
+  expect(screen.queryByRole('progressbar', { name: 'Avanzamento oggi' })).toBeNull()
+  expect(screen.queryByRole('progressbar', { name: 'Avanzamento settimana' })).toBeNull()
+})
