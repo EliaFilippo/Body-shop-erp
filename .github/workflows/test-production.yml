@@ -134,6 +134,11 @@ jobs:
         working-directory: frontend
       - run: npm test && npm run build
         working-directory: frontend
+      - name: Verify checked-in planner bundles match their sources
+        run: |
+          node scripts/build-completion-planner.mjs
+          node scripts/build-nightly-planner.mjs
+          git diff --exit-code -- supabase/functions/completion-planner/index.ts supabase/functions/nightly-planner/index.ts
   operator-pin-server:
     runs-on: ubuntu-latest
     steps:
@@ -142,4 +147,4 @@ jobs:
         with:
           node-version: 22
       - name: Type-check Edge Functions with pinned Deno
-        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts
+        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
