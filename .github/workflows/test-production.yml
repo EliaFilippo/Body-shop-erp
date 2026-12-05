@@ -121,6 +121,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c "do \$\$begin if (select count(*) from production_live_segments where ended_at is null)<>1 then raise exception 'Concurrent duplicate'; end if; end\$\$;"
       - name: Tablet closure, canonical cones, and preserved historical timers
         run: psql -f supabase/tests/tablet_job_closure.sql
+      - name: Margin planner claims preserve private work feed and authentication
+        run: psql -f supabase/tests/margin_planning_claim_vehicle_work.sql
   frontend:
     runs-on: ubuntu-latest
     steps:
