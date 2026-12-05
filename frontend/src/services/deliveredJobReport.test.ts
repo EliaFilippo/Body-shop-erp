@@ -177,3 +177,24 @@ describe('closed labor integrity (#260)', () => {
   }
  })
 })
+
+describe('removed assignment history (#260)', () => {
+ it('does not make a completed phase incomplete merely because an unused office assignment was removed', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const removed = { ...tabletWork('b', 'B', 0), id: 'office-removed', endedAt: undefined, activityStatus: 'Rimosso' as const }
+  job.phases = [paidPhase(3600)]
+  job.phases[0].operatorAssignments.push(removed)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600, missing: 0 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000 })
+ })
+ it('keeps removed assignments with invalid or positive unclosed time unresolved', () => {
+  const job = makeReportJob()
+  const removed = { ...tabletWork('b', 'B', 0), id: 'office-removed', endedAt: undefined, activityStatus: 'Rimosso' as const }
+  for (const workedMinutes of [-1, Number.NaN, 15]) {
+   job.phases = [paidPhase(3600), phase('retired', { notRequired: true, operatorAssignments: [{ ...removed, workedMinutes }] })]
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+  }
+ })
+})
