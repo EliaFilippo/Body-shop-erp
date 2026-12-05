@@ -191,9 +191,21 @@ function mergeById<T extends { id: string }>(latest: T[], incoming: T[]): T[] {
 }
 
 function mergeForStaleSave(latest: ErpData, incoming: ErpData): ErpData {
+  // Financial documents, vehicle links and bank allocations form one ledger.
+  // A stale snapshot has no common base from which to reconcile these records;
+  // merging by id or accepting incoming arrays can silently lose a billed car.
+  if (JSON.stringify(latest.invoices ?? []) !== JSON.stringify(incoming.invoices ?? []) ||
+      JSON.stringify(latest.ribaBatches ?? []) !== JSON.stringify(incoming.ribaBatches ?? []) ||
+      JSON.stringify(latest.financialEvents ?? []) !== JSON.stringify(incoming.financialEvents ?? [])) {
+    throw new Error('Salvataggio sospeso: fatture o movimenti finanziari modificati in un’altra scheda. Ricarica l’archivio e verifica i documenti prima di riprovare.')
+  }
   const latestVehicles = new Map(latest.vehicles.map(vehicle => [vehicle.id, vehicle]))
   for (const vehicle of incoming.vehicles) {
     const saved = latestVehicles.get(vehicle.id)
+    if (saved && ((saved.invoiceId ?? '') !== (vehicle.invoiceId ?? '') ||
+      (saved.billingStatus === 'Fatturata') !== (vehicle.billingStatus === 'Fatturata'))) {
+      throw new Error('Salvataggio sospeso: collegamento fattura modificato in un’altra scheda. Ricarica l’archivio prima di riprovare.')
+    }
     if (saved && (saved.appointmentConfirmed || vehicle.appointmentConfirmed) && (
       Boolean(saved.appointmentConfirmed) !== Boolean(vehicle.appointmentConfirmed) ||
       saved.scheduledStartDate !== vehicle.scheduledStartDate || saved.requestedDeliveryDate !== vehicle.requestedDeliveryDate
