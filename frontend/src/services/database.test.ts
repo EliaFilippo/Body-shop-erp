@@ -4,6 +4,7 @@ import type { ErpData } from '../types'
 import { createDatabaseCheckpoint, listLocalCheckpoints, readLocalCheckpoint, analyzeDatabaseIntegrity, loadDatabase, prepareDuplicateResolution, resolveDuplicatePlate, restoreCloudDatabase, saveDatabase, DB_NAME, CURRENT_VERSION } from './database'
 import { defaultPlannerSettings, emptyData, STORAGE_KEY } from './erp'
 import { EXPECTED_APP_ORIGIN } from './originGuard'
+import { createInvoice } from './finance'
 
 const data: ErpData = {
   customers: [{
@@ -885,6 +886,35 @@ describe('integrita sorgente dati unica', () => {
     await expect(saveDatabase(tabB)).rejects.toThrow('appuntamento')
     const reloaded = await loadDatabase()
     expect(reloaded.vehicles[0]).toMatchObject({appointmentConfirmed:true, scheduledStartDate:'2026-12-02',requestedDeliveryDate:'2026-12-03'})
+  })
+
+  it('non perde fatture cumulative, associazioni o movimenti quando due schede fatturano insieme', async () => {
+    const base = structuredClone(data)
+    base.vehicles = ['invoice-one', 'invoice-two', 'invoice-three'].map(id => ({
+      ...buildVehicle(id), billingStatus: 'Da fatturare' as const,
+    }))
+    const request = { customerId: 'customer-1', number: 'CUM-255', issueDate: '2026-08-31' }
+    await saveDatabase(createInvoice(base, { ...request, vehicleIds: ['invoice-one'] }))
+    const tabA = await loadDatabase()
+    const tabB = await loadDatabase()
+    const invoiceId = tabA.invoices[0].id
+    const savedA = createInvoice(tabA, { ...request, vehicleIds: ['invoice-two'] })
+    const staleB = createInvoice(tabB, { ...request, vehicleIds: ['invoice-three'] })
+    await saveDatabase(savedA)
+    await expect(saveDatabase(staleB)).rejects.toThrow('fatture o movimenti finanziari')
+    const after = await loadDatabase()
+    expect(after.invoices).toHaveLength(1)
+    expect(after.invoices[0].id).toBe(invoiceId)
+    expect(after.invoices[0].lines.map(line => line.vehicleId)).toEqual(['invoice-one', 'invoice-two'])
+    expect(after.vehicles.find(v => v.id === 'invoice-two')?.invoiceId).toBe(invoiceId)
+    expect(after.vehicles.find(v => v.id === 'invoice-three')?.invoiceId).toBeFalsy()
+    expect(after.financialEvents).toEqual(savedA.financialEvents)
+    const retried = createInvoice(after, { ...request, vehicleIds: ['invoice-three'] })
+    await saveDatabase(retried)
+    const reloaded = await loadDatabase()
+    expect(reloaded.invoices).toHaveLength(1)
+    expect(reloaded.invoices[0].lines.map(line => line.vehicleId)).toEqual(['invoice-one', 'invoice-two', 'invoice-three'])
+    expect(reloaded.financialEvents.filter(event => event.invoiceId === invoiceId)).toHaveLength(3)
   })
 
   it('cross-tab stale save -> nessuna perdita dati su nuova commessa', async () => {
