@@ -226,3 +226,24 @@ describe('ambiguous overlapping office history (#260)', () => {
   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
  })
 })
+
+describe('duplicate tablet aggregates (#260)', () => {
+ it('counts exact repeated stable tablet aggregates only once', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet }] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000, marginCents: 47000 })
+ })
+ it('keeps signed time but does not price conflicting copies of the same stable aggregate', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, { ...tablet, workedMinutes: 45 }] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 0 })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
