@@ -373,6 +373,26 @@ describe('cumulative invoice safeguards (#255)', () => {
     expect(next.invoices[0].lines).toHaveLength(2)
   })
 
+  it('rejects invalid invoice dates and VAT rates without changing an existing document', () => {
+    const data = fixture()
+    const before = JSON.stringify(data)
+    for (const issueDate of ['', '2026-02-30', '2026-3-01']) {
+      expect(() => createInvoice(data, { ...request, issueDate })).toThrow('data della fattura')
+    }
+    for (const vatRate of [-1, 101, NaN, Infinity]) {
+      expect(() => createInvoice(data, { ...request, vatRate })).toThrow('aliquota IVA')
+    }
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
+  it('rejects an impossible agreed collection date instead of storing an invalid receivable', () => {
+    const data = deliveryPaymentFixture()
+    data.estimates![0].paymentTerms!.expectedCollectionDate = '2026-02-30'
+    const before = JSON.stringify(data)
+    expect(() => createInvoice(data, { ...request, vehicleIds: ['1'], number: 'INVALID-DUE' })).toThrow('scadenza di pagamento')
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
   it('rejects unknown and repeated vehicle ids rather than silently invoicing a subset', () => {
     const data = fixture()
     expect(() => createInvoice(data, { ...request, vehicleIds: ['2', 'unknown'] })).toThrow('Selezione vetture')
