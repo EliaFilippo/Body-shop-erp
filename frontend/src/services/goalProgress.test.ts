@@ -173,3 +173,25 @@ it('updates contribution from one actual material total and keeps the invoice ta
   expect(vehicleInvoiceTaxableAmount(updated, vehicle)).toBe(500)
   expect(setJobMaterialActualCost(updated, job.id, 75)).toBe(updated)
 })
+
+it('allocates tiny residuals without negative installments or assigning cents to closed weeks', () => {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.operators = []
+  data.plannerSettings.workingDays = [1, 2, 3, 4, 5]
+  data.plannerSettings.closures = ['2026-11-30']
+  const result = remainingWeeklyMarginGoals(data, '2026-11-02', 0.02)
+  expect(result.weeks).toHaveLength(5)
+  expect(result.weeks[4]).toMatchObject({ minutes: 0, amount: 0 })
+  expect(result.weeks.every(week => week.amount >= 0)).toBe(true)
+  expect(result.weeks.reduce((sum, week) => sum + Math.round(week.amount * 100), 0)).toBe(2)
+  expect(result.unallocated).toBe(0)
+})
+
+it('leaves the full residual unallocated when the remaining calendar is closed', () => {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.operators = []
+  data.plannerSettings.closures = ['2026-11-30']
+  const result = remainingWeeklyMarginGoals(data, '2026-11-30', 123.45)
+  expect(result).toMatchObject({ totalMinutes: 0, unallocated: 123.45 })
+  expect(result.weeks.every(week => week.amount === 0)).toBe(true)
+})

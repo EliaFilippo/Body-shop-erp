@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest'
+import type { NightlyEconomicSnapshot } from '../types'
+import { emptyData } from './erp'
+import { monthlyMarginLedger } from './monthlyMarginLedger'
+import { currentMonthlyMarginPresentation } from './monthlyMarginPresentation'
+
+function fixture() {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.monthlyMarginGoal = 100
+  data.plannerSettings.operators = [
+    { id: 'external', name: 'External', dailyHours: 8, active: true,
+      costMode: 'external-extra', externalHourlyCost: 40 },
+  ]
+  data.nightlyPlanning = {
+    ...data.nightlyPlanning!,
+    economics: { monthKey: '2026-12', plannedFor: '2026-12-04', remainingProductiveHours: 100 } as NightlyEconomicSnapshot,
+  }
+  return data
+}
+
+describe('current monthly margin presentation (#254)', () => {
+  it('uses the same carried target for monthly, weekly and hourly views without persisting it', () => {
+    const data = fixture()
+    const before = JSON.stringify(data)
+    const row = monthlyMarginLedger([
+      { monthKey: '2026-11', baseGoal: 500, marginProduced: 200 },
+      { monthKey: '2026-12', baseGoal: 100, marginProduced: 0 },
+    ])[1]
+    const result = currentMonthlyMarginPresentation(data, row, '2026-12-04')
+    expect(result.periods?.[2]).toMatchObject({ goal: 400, gap: 400, done: 0 })
+    expect(result.rate).toMatchObject({ monthGoal: 400, remainingMargin: 400, hours: 100, marginHourlyRate: 4 })
+    expect(result.weekly).not.toBeNull()
+    const weeklyTotal = result.weekly!.weeks.reduce((sum, week) => sum + week.amount, 0) + result.weekly!.unallocated
+    expect(weeklyTotal).toBeCloseTo(400, 2)
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
+  it('keeps already produced margin visible when the opening carry is not verified', () => {
+    const row = monthlyMarginLedger([{ monthKey: '2026-12', baseGoal: 100, marginProduced: 30 }], null)[0]
+    expect(currentMonthlyMarginPresentation(fixture(), row, '2026-12-04')).toEqual({
+      row, periods: null, weekly: null, rate: null,
+    })
+    expect(row.marginProduced).toBe(30)
+  })
+
+  it('rejects a stale ledger rather than computing a tariff with a different actual margin', () => {
+    const row = monthlyMarginLedger([{ monthKey: '2026-12', baseGoal: 100, marginProduced: 30 }])[0]
+    expect(currentMonthlyMarginPresentation(fixture(), row, '2026-12-04')).toEqual({
+      row, periods: null, weekly: null, rate: null,
+    })
+    expect(() => currentMonthlyMarginPresentation(fixture(), row, '2027-01-01')).toThrow('current month')
+  })
+})

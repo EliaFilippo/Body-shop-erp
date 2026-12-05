@@ -224,12 +224,16 @@ export function remainingWeeklyMarginGoals(data: ErpData, today: string, remaini
   const totalMinutes = weeks.reduce((sum, week) => sum + week.minutes, 0)
   const remainingCents = Math.round(Math.max(0, remainingMargin) * 100)
   if (totalMinutes > 0) {
+    // Round cumulative capacity shares rather than individual weeks. This
+    // preserves the exact cent total without a negative last installment or
+    // assigning residual cents to a week with no working capacity.
+    let cumulativeMinutes = 0
     let allocated = 0
-    weeks.forEach((week, index) => {
-      const cents = index === weeks.length - 1 ? remainingCents - allocated
-        : Math.round(remainingCents * week.minutes / totalMinutes)
-      allocated += cents
-      week.amount = cents / 100
+    weeks.forEach(week => {
+      cumulativeMinutes += week.minutes
+      const cumulativeCents = Math.round(remainingCents * (cumulativeMinutes / totalMinutes))
+      week.amount = (cumulativeCents - allocated) / 100
+      allocated = cumulativeCents
     })
   }
   return { weeks, totalMinutes, unallocated: totalMinutes > 0 ? 0 : remainingCents / 100 }
