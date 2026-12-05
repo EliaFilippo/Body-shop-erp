@@ -2011,9 +2011,11 @@ function Dashboard({ data, vehicleWork, setView, onNewVehicle, onNewCustomer, ef
     && remainingHours(vehicle) > 0,
   ).length
   const invoicesToIssue = data.vehicles.filter((vehicle) =>
-    normalizeStatus(vehicle.status) === 'consegnata'
+    vehicleReadyForInvoice(data, vehicle)
+    && vehicle.billingStatus !== 'Fatturata'
     && !vehicle.invoiceId,
   ).length
+  const ribaToLoad = pendingInvoiceRibaVehicleIds(data).size
   const imminentInvoices = openInvoices.filter((invoice) => invoice.dueDate >= today && invoice.dueDate <= imminentLimit).length
   const imminentRiba = data.ribaBatches.filter((batch) => !['Chiusa', 'Stornata'].includes(batch.status) && batch.dueDate >= today && batch.dueDate <= imminentLimit).length
   const productionSnapshot = buildTodayInShopSnapshot(data)
@@ -2021,8 +2023,9 @@ function Dashboard({ data, vehicleWork, setView, onNewVehicle, onNewCustomer, ef
   const attentionItems = [
     { id: 'late-vehicles', label: 'Auto in ritardo', count: snapshot.vehiclesLate, detail: 'Verifica priorità e capacità residua del planner.', action: () => setView('cones') },
     { id: 'risk-deliveries', label: 'Consegne a rischio', count: deliveriesAtRisk, detail: 'Consegne nei prossimi 2 giorni con ore residue > 0.', action: () => setView('planner') },
-    { id: 'to-invoice', label: 'Fatture da emettere', count: invoicesToIssue, detail: 'Vetture consegnate senza fattura collegata.', action: () => setView('finance') },
+    { id: 'to-invoice', label: 'Fatture da emettere', count: invoicesToIssue, detail: 'Vetture consegnate o con lavorazioni completate, in attesa di fattura.', action: () => setView('finance') },
     { id: 'payment-deadlines', label: 'Pagamenti in scadenza', count: payableDueAlerts(data).length, detail: 'Scaduti e pagamenti nei prossimi 15 giorni.', action: () => setView('finance') },
+    { id: 'riba-to-load', label: 'Ri.Ba. da caricare', count: ribaToLoad, detail: 'Vetture con fattura Ri.Ba. e importo ancora disponibile.', action: () => setView('finance') },
     { id: 'riba-deadlines', label: 'RIBA / scadenze imminenti', count: imminentInvoices + imminentRiba, detail: 'Scadenze finanziarie nei prossimi 7 giorni.', action: () => setView('finance') },
     { id: 'blocked', label: 'Pratiche bloccate', count: snapshot.blockedVehicles, detail: 'Pratiche ferme per ricambi mancanti o blocchi operativi.', action: () => setView('cones') },
     { id: 'production-alerts', label: 'Segnalazioni produzione', count: productionOpenReports, detail: 'Richieste operative inviate dai tablet reparto.', action: () => setView('today-shop') },
@@ -2061,8 +2064,13 @@ function Customers({ customers, data, onAdd, onEdit, onDelete }: { customers: Cu
     <div className="table-wrap"><table><thead><tr><th>Cliente</th><th>Tipo</th><th>Contatti</th><th>Codice fiscale / P.IVA</th><th>Veicoli</th><th>Azioni</th></tr></thead><tbody>{customers.map((customer) => <tr key={customer.id}><td><strong>{customer.name}</strong><small>{customer.address || 'Indirizzo non indicato'}</small></td><td><span className="tag">{customer.type}</span></td><td>{customer.phone}<small>{customer.email || 'Email non indicata'}</small></td><td>{customer.taxId || '—'}</td><td><b className="count">{data.vehicles.filter((vehicle) => vehicle.customerId === customer.id).length}</b></td><td><div className="row-actions"><button onClick={() => onEdit(customer)}>Modifica</button><button className="danger" onClick={() => { if (window.confirm(`Eliminare il cliente ${customer.name}?`)) onDelete(customer.id) }}>Elimina</button></div></td></tr>)}</tbody></table></div>{!customers.length && <Empty text="Nessun cliente trovato. Crea la prima anagrafica." />}</div>
 }
 
+function pendingInvoiceRibaVehicleIds(data: ErpData) {
+  const eligibleInvoices = new Set(data.invoices.filter(invoice => invoice.paymentMethod === 'R.I.B.A.').map(invoice => invoice.id))
+  return new Set(ribaVehicleOptions(data).filter(option => option.invoiceId && eligibleInvoices.has(option.invoiceId)).map(option => option.vehicleId))
+}
+
 function getVehicleBillingActions(billingData: ErpData) {
-  const pendingRibaIds = new Set(ribaVehicleOptions(billingData).map(option => option.vehicleId))
+  const pendingRibaIds = pendingInvoiceRibaVehicleIds(billingData)
   const invoices = new Map(billingData.invoices.map(invoice => [invoice.id, invoice]))
   const loadedRibaIds = new Set<string>()
   for (const batch of billingData.ribaBatches) {
@@ -2082,8 +2090,7 @@ function getVehicleBillingActions(billingData: ErpData) {
   return (vehicle: Vehicle) => {
     const ready = vehicleReadyForInvoice(billingData, vehicle)
     const invoiced = Boolean(vehicle.invoiceId) || vehicle.billingStatus === 'Fatturata'
-    const invoice = vehicle.invoiceId ? invoices.get(vehicle.invoiceId) : undefined
-    const ribaPending = ready && ((!invoiced && !loadedRibaIds.has(vehicle.id)) || (invoice?.paymentMethod === 'R.I.B.A.' && pendingRibaIds.has(vehicle.id)))
+    const ribaPending = pendingRibaIds.has(vehicle.id)
     const ribaLoaded = !pendingRibaIds.has(vehicle.id) && loadedRibaIds.has(vehicle.id)
     return { ready, invoiced, ribaPending, ribaLoaded }
   }
