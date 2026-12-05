@@ -160,3 +160,14 @@ jobs:
             supabase/functions/completion-planner/index.ts
           retention-days: 7
           if-no-files-found: error
+      # Temporary transport of generated source only (no credentials or runtime data).
+      # Remove this step once the generated bundles are committed.
+      - name: Export verified generated Git blobs for branch integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          for planner in nightly-planner completion-planner; do
+            file="supabase/functions/$planner/index.ts"
+            printf 'ERP_BUNDLE_SHA %s %s\n' "$planner" "$(git hash-object "$file")"
+            base64 -w 4096 "$file" | sed "s/^/ERP_BUNDLE_DATA $planner /"
+          done
