@@ -650,6 +650,37 @@ describe('simulazione previsione produzione preventivo', () => {
     expect(automatic.phasePlans[0].startAt).toBe('2026-07-27T09:30:00.000Z')
   })
 
+  it('non riserva il box né l’asciugatura per una verniciatura manuale proiettata (#240)', () => {
+    const data = makeForecastData()
+    const template = data.plannerSettings.operators[0]
+    data.plannerSettings.operators = ['Mario', 'Luca', 'Anna', 'Paolo'].map((name, index) => ({
+      ...template, id: `op-${index + 1}`, name, skills: ['verniciatura', 'smontaggio'],
+    }))
+    data.operatorPrograms = data.plannerSettings.operators.slice(0, 3).map((operator, index) => ({
+      date: '2026-07-27', operatorId: operator.id, operatorName: operator.name,
+      generatedAt: '2026-07-27T07:00:00.000Z', revision: 1,
+      tasks: [{
+        id: `running:job-${index}:paint:${operator.id}`,
+        operatorId: operator.id, operatorName: operator.name,
+        vehicleId: `busy-${index}`, plate: `ZZ99${index}ZZ`, jobId: `job-${index}`,
+        jobNumber: `COMM-${index}`, phaseId: 'paint', phaseName: 'Verniciatura',
+        startAt: '2026-07-27T08:00:00.000Z', endAt: '2026-07-27T09:00:00.000Z',
+        plannedMinutes: 60, priority: 'Normale' as const, reason: 'Test', revision: 1,
+        manualOnlyStationWork: index === 2,
+      }],
+    }))
+    const forecast = () => simulateEstimateProductionForecast(data, {
+      plate: 'AB123CD', referenceDate: '2026-07-27',
+      lines: forecastLines([{ name: 'Smontaggio', minutes: 60 }]),
+    })
+    expect(forecast().phasePlans[0]).toMatchObject({
+      startAt: '2026-07-27T08:00:00.000Z', operatorIds: ['op-4'],
+    })
+    // The same third slot, if automatic/mixed, remains reserved until drying ends.
+    data.operatorPrograms[2].tasks[0].manualOnlyStationWork = false
+    expect(forecast().phasePlans[0].startAt).toBe('2026-07-27T10:00:00.000Z')
+  })
+
   it('mantiene la prima disponibilita sullo stesso giorno quando esiste ancora capacita residua', () => {
     const data = makeForecastData()
     data.vehicles = [{ ...vehicle('20', 8, '2026-07-27'), id: 'v-busy', plate: 'BUSY01', plannedEntryDate: '2026-07-27', manualPlanningDate: '2026-07-27' }]
