@@ -48,7 +48,23 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const tabletTotal=signed?Math.max(signedSeconds,tabletSeconds):tabletSeconds
  // Without attribution for the signed time an office entry could represent those same minutes.
  const attributed=Math.abs(tabletTotal-tabletSeconds)<=0.5
- const officeAssignments=assignments.filter(a=>!a.id.startsWith('tablet:'))
+ // Office assignment IDs also identify individual records. A repeated sync
+ // copy is not additional work; conflicting copies cannot establish a cost.
+ const officeRows=assignments.filter(a=>!a.id.startsWith('tablet:'))
+ const byOfficeId=new Map<string,typeof officeRows>()
+ for(const row of officeRows) {
+  const group=byOfficeId.get(row.id)??[]
+  group.push(row)
+  byOfficeId.set(row.id,group)
+ }
+ let conflictingOffice=false
+ const officeAssignments=[...byOfficeId.values()].flatMap(group=>{
+  const first=group[0]
+  if(group.every(row=>row.operatorName===first.operatorName&&row.startedAt===first.startedAt&&
+   row.endedAt===first.endedAt&&row.workedMinutes===first.workedMinutes&&row.activityStatus===first.activityStatus)) return [first]
+  conflictingOffice=true
+  return []
+ })
  const sameName=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
   a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()
  const overlapsTablet=(a: JobPhase['operatorAssignments'][number])=>(conflictingTablet?tabletRows:tablet).filter(b=>sameName(a,b)&&assignmentOverlaps(a,b))
@@ -67,7 +83,7 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=!conflictingTablet&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
+ const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
  return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
