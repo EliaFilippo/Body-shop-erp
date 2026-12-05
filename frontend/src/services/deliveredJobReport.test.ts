@@ -131,3 +131,31 @@ describe('closed job margin', () => {
   expect(closedJobMargin(job, [internal(30)]).marginCents).toBe(47000)
  })
 })
+
+describe('closed labor integrity (#260)', () => {
+ it('does not silently omit an unfinished assignment from a retired optional phase', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const active = { ...tabletWork('a', 'A', 0), endedAt: undefined, activityStatus: 'Attivo' as const }
+  job.phases = [paidPhase(3600), phase('retired', { notRequired: true, operatorAssignments: [active] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborCents: null, availableLaborCents: 3000, phasesWithoutTime: ['retired'] })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+ it('keeps time incomplete when unattributed signed time coexists with an unfinished independent office assignment', () => {
+  const job = makeReportJob()
+  const activeOffice = { ...tabletWork('b', 'B', 0), id: 'office-b', endedAt: undefined, activityStatus: 'Attivo' as const }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [activeOffice] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+ })
+ it('never prices a missing historical tablet identity with a different operator of the same name', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tabletWork('former', 'A', 60)] })]
+  const result = closedJobMargin(job, [internal(30)])
+  expect(result).toMatchObject({ laborCents: null, laborComplete: false, marginCents: null, operatorLabor: [{ id: 'unmatched:tablet:former', name: 'A', seconds: 3600, costCents: null }] })
+  expect(closedJobMargin(job, [{ ...internal(25), id: 'former', name: 'Renamed' }, internal(30)]).laborCents).toBe(2500)
+ })
+})
