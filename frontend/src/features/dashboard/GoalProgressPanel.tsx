@@ -49,11 +49,12 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
     {!ledgerUnavailable && <div className="owner-kpi-grid">
       {periods.map(period => {
         const hasGoal = period.goal > 0
-        const canCalculate = hasGoal && period.hasMargin
+        const recoveringLoss = period.label === 'Mese' && period.goal === 0 && period.done < 0
+        const canCalculate = (hasGoal || recoveringLoss) && period.hasMargin
         const reached = canCalculate && period.gap === 0
         const partial = period.incomplete || period.provisional
         const confirmed = reached && !partial
-        const width = canCalculate ? Math.min(100, Math.max(0, 100 * period.done / period.goal)) : 0
+        const width = canCalculate && hasGoal ? Math.min(100, Math.max(0, 100 * period.done / period.goal)) : 0
         const history = period.label === 'Oggi'
           ? { value: day, current: today, step: 1, unit: 'giorno', set: setSelectedDay, label: formatDate(day) }
           : period.label === 'Settimana'
@@ -78,7 +79,8 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
             </div>
           </div>}
           <strong>{canCalculate ? money.format(period.gap) : '—'}</strong>
-          <small>{!hasGoal ? 'Obiettivo da impostare' : !canCalculate ? 'Dati da completare'
+          <small>{!hasGoal && !recoveringLoss ? 'Obiettivo da impostare' : !canCalculate ? 'Dati da completare'
+            : recoveringLoss ? (partial ? 'Perdita da recuperare · stima parziale' : 'Perdita da recuperare')
             : reached ? (partial ? 'Stima sopra o pari all’obiettivo · da confermare' : 'Obiettivo raggiunto')
             : historical ? (partial ? 'Scostamento · stima parziale' : 'Scostamento dall’obiettivo')
             : (partial ? 'Da raggiungere · stima parziale' : 'Da raggiungere')}</small>
@@ -87,7 +89,7 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
             <small>Obiettivo base del giorno: {hasGoal ? money.format(period.goal) : '—'}</small>
             <small>{partial ? 'Margine provvisorio' : 'Margine registrato'}: {period.hasMargin ? money.format(period.done) : '—'}</small>
           </>}
-          {canCalculate && <div role="progressbar" aria-label={`Avanzamento ${period.label.toLowerCase()}`}
+          {canCalculate && hasGoal && <div role="progressbar" aria-label={`Avanzamento ${period.label.toLowerCase()}`}
             aria-valuenow={Math.round(width)} aria-valuetext={`${money.format(period.gap)} da raggiungere${partial ? ', stima parziale' : ''}`}
             style={{ height: 7, borderRadius: 6, overflow: 'hidden', background: confirmed ? 'var(--green)' : reached ? '#a96918' : '#9c3939' }}>
             {!reached && <div style={{ height: '100%', width: `${width}%`, background: 'var(--red)' }} />}
