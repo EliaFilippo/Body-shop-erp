@@ -79,11 +79,27 @@ export function deliveredPhaseTime(phase: JobPhase) {
   return overlaps.length>0&&(overlaps.length!==1||!exactMirror(a,overlaps[0]))
  })
  const independentOffice=officeAssignments.filter(a=>overlapsTablet(a).length===0)
- const office=attributed?independentOffice:[]
+ // Different office IDs do not prove independent person-time. Two records
+ // for the same normalized name that overlap may be duplicated or disputed.
+ // Exclude both from the calculable subtotal until an office reconciliation
+ // establishes which minutes belong to each record. Concurrent different
+ // operators and touching (non-overlapping) intervals remain valid.
+ const disputedOfficeIds=new Set<string>()
+ for(let i=0;i<independentOffice.length;i++){
+  const a=independentOffice[i]
+  for(let j=i+1;j<independentOffice.length;j++){
+   const b=independentOffice[j]
+   if(sameName(a,b)&&assignmentOverlaps(a,b)){
+    disputedOfficeIds.add(a.id)
+    disputedOfficeIds.add(b.id)
+   }
+  }
+ }
+ const office=attributed?independentOffice.filter(a=>!disputedOfficeIds.has(a.id)):[]
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
+ const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice && disputedOfficeIds.size===0
  return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
