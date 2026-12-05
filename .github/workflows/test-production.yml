@@ -153,6 +153,8 @@ jobs:
         run: |
           node scripts/build-nightly-planner.mjs
           node scripts/build-completion-planner.mjs
+      - name: Verify checked-in planner bundles match their sources
+        run: git diff --exit-code -- supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
       - name: Type-check rebuilt Edge Functions with pinned Deno
         run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
       - name: Preserve generated planner bundles for review
@@ -164,14 +166,3 @@ jobs:
             supabase/functions/completion-planner/index.ts
           retention-days: 7
           if-no-files-found: error
-      # Temporary transport of generated source only (no credentials or runtime data).
-      # Remove this step once the generated bundles are committed.
-      - name: Export verified generated Git blobs for branch integration
-        shell: bash
-        run: |
-          set -euo pipefail
-          for planner in nightly-planner completion-planner; do
-            file="supabase/functions/$planner/index.ts"
-            printf 'ERP_BUNDLE_SHA %s %s\n' "$planner" "$(git hash-object "$file")"
-            base64 -w 4096 "$file" | sed "s/^/ERP_BUNDLE_DATA $planner /"
-          done

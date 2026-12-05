@@ -31,6 +31,87 @@ function monthlyPayrollActual(settings, month) {
   return [...settings.monthlyPayrollActuals ?? []].filter((row) => row.monthKey === month && Number.isFinite(row.amount) && row.amount >= 0).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
 }
 
+// frontend/src/services/vehicleStatuses.ts
+var normalize = (value) => value.trim().toLowerCase();
+var slugify = (value) => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+var DEFAULT_VEHICLE_STATUSES = [
+  { id: "accettata", label: "Accettata", color: "#4a5d7a", icon: "clipboard", active: true, sortOrder: 10, semantic: "accepted" },
+  { id: "da-pianificare", label: "Da pianificare", color: "#5a4f7a", icon: "calendar", active: true, sortOrder: 20, semantic: "planning" },
+  { id: "in-attesa", label: "In attesa", color: "#8a6e3d", icon: "pause", active: true, sortOrder: 30, semantic: "waiting" },
+  { id: "in-attesa-ricambi", label: "In attesa ricambi", color: "#8a5a3d", icon: "box", active: true, sortOrder: 40, semantic: "waiting-parts" },
+  { id: "smontaggio", label: "Smontaggio", color: "#41595f", icon: "wrench", active: true, sortOrder: 50, semantic: "phase" },
+  { id: "lattoneria", label: "Lattoneria", color: "#35666d", icon: "hammer", active: true, sortOrder: 60, semantic: "phase" },
+  { id: "preparazione", label: "Preparazione", color: "#3a6a60", icon: "brush", active: true, sortOrder: 70, semantic: "phase" },
+  { id: "verniciatura", label: "Verniciatura", color: "#2f6b74", icon: "spray", active: true, sortOrder: 80, semantic: "phase" },
+  { id: "essiccazione", label: "Essiccazione", color: "#5d6f80", icon: "sun", active: true, sortOrder: 90, semantic: "phase" },
+  { id: "rimontaggio", label: "Rimontaggio", color: "#4b6470", icon: "toolbox", active: true, sortOrder: 100, semantic: "phase" },
+  { id: "lucidatura", label: "Lucidatura", color: "#5a6d5a", icon: "spark", active: true, sortOrder: 110, semantic: "phase" },
+  { id: "controllo-qualita", label: "Controllo qualit\xE0", color: "#4a6d8a", icon: "checklist", active: true, sortOrder: 120, semantic: "phase" },
+  { id: "in-lavorazione", label: "In lavorazione", color: "#2f7a5a", icon: "play", active: true, sortOrder: 130, semantic: "in-work" },
+  { id: "pronta", label: "Pronta", color: "#2d7d63", icon: "flag", active: true, sortOrder: 140, semantic: "ready" },
+  { id: "consegnata", label: "Consegnata", color: "#2d7a3f", icon: "truck", active: true, sortOrder: 150, semantic: "delivered" },
+  { id: "bloccata", label: "Bloccata", color: "#8a3d3d", icon: "block", active: true, sortOrder: 160, semantic: "blocked" },
+  { id: "annullata", label: "Annullata", color: "#6b6b6b", icon: "x", active: true, sortOrder: 170, semantic: "cancelled" }
+];
+var LEGACY_TO_ID = {
+  "accettata": "accettata",
+  "confermata": "da-pianificare",
+  "in lavorazione": "in-lavorazione",
+  "preparazione": "preparazione",
+  "verniciatura": "verniciatura",
+  "rimontaggio": "rimontaggio",
+  "lucidatura": "lucidatura",
+  "lavaggio": "controllo-qualita",
+  "controllo qualit\xE0": "controllo-qualita",
+  "pronta": "pronta",
+  "consegnata": "consegnata",
+  "sospesa": "in-attesa",
+  "annullata": "annullata"
+};
+function ensureUniqueStatuses(items) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const item of items) {
+    const id2 = slugify(item.id || item.label) || `stato-${crypto.randomUUID().slice(0, 8)}`;
+    if (byId.has(id2)) continue;
+    byId.set(id2, {
+      ...item,
+      id: id2,
+      label: item.label.trim() || id2,
+      color: item.color || "#5a5a5a",
+      icon: item.icon || "dot",
+      active: Boolean(item.active),
+      sortOrder: Number(item.sortOrder ?? 999),
+      semantic: item.semantic ?? "custom"
+    });
+  }
+  return Array.from(byId.values()).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, "it-IT"));
+}
+function normalizeVehicleStatuses(settings) {
+  const defaults = DEFAULT_VEHICLE_STATUSES;
+  const custom = Array.isArray(settings.vehicleStatuses) ? settings.vehicleStatuses : defaults;
+  const normalized = ensureUniqueStatuses(custom);
+  if (!normalized.length) return [...defaults];
+  return normalized;
+}
+function statusById(settings, id2) {
+  const normalizedId = slugify(id2);
+  return normalizeVehicleStatuses(settings).find((item) => item.id === normalizedId) ?? null;
+}
+function isVehicleStatusSemantic(settings, status, semantic) {
+  const found = statusById(settings, status);
+  if (found) return found.semantic === semantic;
+  const legacy = LEGACY_TO_ID[normalize(status)];
+  if (!legacy) return false;
+  const legacyFound = statusById(settings, legacy);
+  return legacyFound?.semantic === semantic;
+}
+function isVehicleWaitingForParts(settings, vehicle) {
+  return vehicle.partsStatus === "Mancanti" || vehicle.partsStatus === "Ordinati" || isVehicleStatusSemantic(settings, vehicle.status, "waiting-parts");
+}
+function isVehicleDeliveredStatus(settings, status) {
+  return isVehicleStatusSemantic(settings, status, "delivered");
+}
+
 // frontend/src/services/workCalendar.ts
 var DAY_MS = 864e5;
 var DEFAULT_WEEKLY_WORK_SCHEDULE = [
@@ -266,106 +347,9 @@ function extraWorkingMinutesForMonth(settings, month) {
   return total;
 }
 
-// frontend/src/services/nightlyEconomics.ts
-var safe = (v) => Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0;
-var round = (v) => Math.round(v * 100) / 100;
-var ceil = (v) => Math.ceil(v * 100 - 1e-8) / 100;
-function calculateNightlyEconomics(data, state, plannedFor) {
-  const settings = data.plannerSettings, monthKey = plannedFor.slice(0, 7), start = monthKey + "-01";
-  const [year, month] = monthKey.split("-").map(Number);
-  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
-  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(state.serverNow));
-  const asOfDay = parts.slice(0, 10), fraction = (Number(parts.slice(11, 13)) * 60 + Number(parts.slice(14, 16))) / 1440;
-  const daysInMonth = Number(end.slice(-2));
-  const work = withHistoricalHours(data, state.dailyWork ?? []).filter((e) => e.date >= start && e.date <= end && e.date <= asOfDay);
-  const observationStart = work.filter((e) => safe(e.paidSeconds) > 0 || safe(e.productiveSeconds) > 0).map((e) => e.date).sort()[0] ?? null;
-  const observedDays = observationStart ? Math.max(0, (Date.parse((asOfDay > end ? addDays(end, 1) : asOfDay) + "T00:00:00Z") - Date.parse(observationStart + "T00:00:00Z")) / 864e5 + (asOfDay > end ? 0 : fraction)) : 0;
-  const elapsedFraction = observedDays / daysInMonth;
-  const productiveHours = work.reduce((sum, e) => sum + safe(e.productiveSeconds) / 3600, 0);
-  const paidHours = work.reduce((sum, e) => sum + safe(e.paidSeconds) / 3600, 0);
-  const items = (settings.internalCostSettings?.monthlyCostItems ?? []).filter((i) => i.active);
-  const monthlyFixedCosts = items.reduce((sum, i) => sum + safe(i.monthlyAmount), 0);
-  const payrollInMonthlyCosts = items.some((i) => (i.category === "personale" || i.coveredByOperatorRates === true) && safe(i.monthlyAmount) > 0);
-  const payroll = monthlyPayrollActual(settings, monthKey);
-  let laborCosts = 0, missingLaborCost = false;
-  for (const entry of work) {
-    const op = settings.operators.find((o) => o.id === entry.operatorId);
-    if ((payrollInMonthlyCosts || payroll) && op && op.costMode !== "external-extra" && !op.isOwner) continue;
-    const rate = op?.costMode === "external-extra" ? safe(op.externalHourlyCost ?? op.hourlyCost) : safe(op?.hourlyCost);
-    if (safe(entry.paidSeconds) > 0 && rate <= 0) missingLaborCost = true;
-    laborCosts += safe(entry.paidSeconds) / 3600 * rate;
-  }
-  const historicalOperatingCosts = observationStart ? historicalCosts(data).filter((row) => row.date >= observationStart && row.date <= end && row.date <= asOfDay).reduce((sum, row) => sum + row.amount, 0) : 0;
-  const configuredPayroll = items.filter((i) => i.category === "personale" || i.coveredByOperatorRates === true).reduce((sum, i) => sum + safe(i.monthlyAmount), 0) * elapsedFraction;
-  const accruedCosts = monthlyFixedCosts * elapsedFraction + laborCosts + historicalOperatingCosts + (payroll ? payroll.amount - configuredPayroll : 0);
-  const operators = settings.operators.filter((o) => o.active);
-  const manual = settings.internalCostSettings?.productiveCapacity;
-  const calendarDates = [];
-  for (let d = start; d <= end; d = addDays(d, 1)) if (isWorkingDate(d, settings)) calendarDates.push(d);
-  const theoretical = (date) => operators.length ? operators.reduce((sum, op) => sum + workingMinutesForDate(date, settings, op) / 60, 0) : isWorkingDate(date, settings) && calendarDates.length ? safe(manual?.productiveOperators) * safe(manual?.hoursPerOperatorPerDay) * safe(manual?.workingDaysPerMonth) / calendarDates.length : 0;
-  const dates = [];
-  const firstByOperator = new Map(operators.map((op) => [op.id, work.filter((e) => e.operatorId === op.id && (safe(e.paidSeconds) > 0 || safe(e.productiveSeconds) > 0)).map((e) => e.date).sort()[0]]));
-  const completedObservedDates = new Set(work.filter((e) => e.date < plannedFor && e.date < asOfDay && (safe(e.paidSeconds) > 0 || safe(e.productiveSeconds) > 0)).map((e) => e.date));
-  let elapsedScheduledHours = 0, elapsedProductiveHours = 0;
-  for (let d = start; d <= end; d = addDays(d, 1)) {
-    const hours = theoretical(d);
-    if (d < plannedFor && d < asOfDay) elapsedScheduledHours += operators.reduce((sum, op) => sum + (firstByOperator.get(op.id) && d >= firstByOperator.get(op.id) ? workingMinutesForDate(d, settings, op) / 60 : 0), 0);
-    if (d >= plannedFor && hours > 0) dates.push({ date: d, hours });
-  }
-  for (const e of work) if (e.date < plannedFor && e.date < asOfDay) elapsedProductiveHours += safe(e.productiveSeconds) / 3600;
-  const measured = completedObservedDates.size >= 5 && operators.length > 0 && operators.every((op) => Boolean(firstByOperator.get(op.id))) && elapsedScheduledHours > 0 && elapsedProductiveHours > 0;
-  const utilization = measured ? Math.min(1, elapsedProductiveHours / elapsedScheduledHours) : Math.min(1, safe(manual?.efficiencyPercent ?? settings.efficiencyPercent) / 100);
-  const forecast = dates.map((d) => ({ date: d.date, hours: Math.max(0, d.hours * utilization - work.filter((e) => e.date === d.date).reduce((sum, e) => sum + safe(e.productiveSeconds) / 3600, 0)) }));
-  const remainingProductiveHours = forecast.reduce((sum, d) => sum + d.hours, 0);
-  const monthlyGoal = safe(settings.monthlyRevenueGoal);
-  const realizedNetRevenue = round((data.invoices ?? []).filter((i) => i.issueDate >= start && i.issueDate <= end && i.issueDate <= asOfDay && isRealizedInvoice(i)).reduce((sum, i) => sum + (Number.isFinite(i.taxableAmount) ? i.taxableAmount : 0), 0) + historicalRevenues(data).filter((row) => row.date >= start && row.date <= end && row.date <= asOfDay).reduce((sum, row) => sum + row.amount, 0));
-  const residualRevenue = Math.max(0, monthlyGoal - realizedNetRevenue);
-  const targetHourlyRate = monthlyGoal <= 0 ? null : residualRevenue === 0 ? 0 : remainingProductiveHours > 0 ? ceil(residualRevenue / remainingProductiveHours) : null;
-  let allocatedCents = 0, cumulativeHours = 0;
-  const dailyGoals = forecast.map((d) => {
-    cumulativeHours += d.hours;
-    const cumulativeCents = remainingProductiveHours > 0 ? Math.round(residualRevenue * 100 * cumulativeHours / remainingProductiveHours) : 0;
-    const revenueGoal = targetHourlyRate === null ? null : (cumulativeCents - allocatedCents) / 100;
-    allocatedCents = cumulativeCents;
-    return { date: d.date, productiveHours: round(d.hours), revenueGoal };
-  });
-  const warnings = [];
-  if (!state.dailyWork) warnings.push("Ore giornaliere dal server non ancora disponibili.");
-  if (productiveHours <= 0) warnings.push("Nessuna ora produttiva registrata nel mese: costo orario consuntivo non disponibile.");
-  if (monthlyFixedCosts <= 0) warnings.push("Configura i costi mensili aziendali per il costo orario consuntivo.");
-  if (missingLaborCost) warnings.push("Manca il costo del personale per alcune ore registrate.");
-  if (observationStart && observedDays < 5) warnings.push("Costo orario provvisorio: meno di cinque giorni di registrazioni. I costi precedenti all\u2019inizio delle registrazioni sono esclusi.");
-  if (!measured) warnings.push("Capacit\xE0 residua stimata con l\u2019efficienza configurata: storico produttivo insufficiente.");
-  if (observationStart && observationStart > start) warnings.push("Verifica che fatture e ricavi storici coprano tutto il fatturato del mese.");
-  if (monthlyGoal <= 0) warnings.push("Imposta l\u2019obiettivo di fatturato mensile.");
-  if (monthlyGoal > 0 && monthlyFixedCosts > monthlyGoal) warnings.push("L\u2019obiettivo mensile \xE8 inferiore ai costi mensili configurati.");
-  if (remainingProductiveHours <= 0 && residualRevenue > 0) warnings.push("Nessuna capacit\xE0 produttiva residua nel mese: obiettivo da ripianificare.");
-  return {
-    monthKey,
-    plannedFor,
-    asOf: state.serverNow,
-    monthlyGoal,
-    realizedNetRevenue,
-    residualRevenue: round(residualRevenue),
-    observationStart,
-    observationDays: round(observedDays),
-    productiveHours: round(productiveHours),
-    paidHours: round(paidHours),
-    accruedOperatingCosts: round(accruedCosts),
-    payrollInMonthlyCosts,
-    realHourlyCost: productiveHours > 0 && monthlyFixedCosts > 0 && !missingLaborCost ? round(accruedCosts / productiveHours) : null,
-    targetHourlyRate,
-    remainingProductiveHours: round(remainingProductiveHours),
-    utilizationPercent: round(utilization * 100),
-    capacitySource: measured ? "observed" : "configured",
-    dailyGoal: targetHourlyRate === null ? null : dailyGoals.find((d) => d.date === plannedFor)?.revenueGoal ?? 0,
-    dailyGoals,
-    warnings
-  };
-}
-
 // frontend/src/services/workCycle.ts
 var WORK_CYCLE = ["Lavaggio esterno", "Smontaggio", "Riparazione grandine", "Lattoneria", "Stuccatura", "Incartatura", "Verniciatura", "Scartatura", "Rimontaggio", "Meccanica / gommista", "Lucidatura", "Lavaggio interni", "Ritocchi", "Trasporto", "Consegna"];
+var phaseDisplayName = (name) => name === "Stuccatura" ? "Stuccatura e carteggiatura" : name;
 var normal = (s) => s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function cyclePhaseForLine(line) {
   const name = normal(line.standardWorkName || line.categoryOrPhase || "");
@@ -394,87 +378,6 @@ function cyclePhasesForLine(line) {
   if (line.minorDamageTimes) return Object.entries(line.minorDamageTimes).filter(([, minutes]) => Number(minutes) > 0).flatMap(([key2]) => SHARED_TIME_PHASES[key2]);
   const phase = cyclePhaseForLine(line);
   return phase === "Verniciatura" ? ["Stuccatura", "Verniciatura"] : phase ? [phase] : [];
-}
-
-// frontend/src/services/vehicleStatuses.ts
-var normalize = (value) => value.trim().toLowerCase();
-var slugify = (value) => value.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-var DEFAULT_VEHICLE_STATUSES = [
-  { id: "accettata", label: "Accettata", color: "#4a5d7a", icon: "clipboard", active: true, sortOrder: 10, semantic: "accepted" },
-  { id: "da-pianificare", label: "Da pianificare", color: "#5a4f7a", icon: "calendar", active: true, sortOrder: 20, semantic: "planning" },
-  { id: "in-attesa", label: "In attesa", color: "#8a6e3d", icon: "pause", active: true, sortOrder: 30, semantic: "waiting" },
-  { id: "in-attesa-ricambi", label: "In attesa ricambi", color: "#8a5a3d", icon: "box", active: true, sortOrder: 40, semantic: "waiting-parts" },
-  { id: "smontaggio", label: "Smontaggio", color: "#41595f", icon: "wrench", active: true, sortOrder: 50, semantic: "phase" },
-  { id: "lattoneria", label: "Lattoneria", color: "#35666d", icon: "hammer", active: true, sortOrder: 60, semantic: "phase" },
-  { id: "preparazione", label: "Preparazione", color: "#3a6a60", icon: "brush", active: true, sortOrder: 70, semantic: "phase" },
-  { id: "verniciatura", label: "Verniciatura", color: "#2f6b74", icon: "spray", active: true, sortOrder: 80, semantic: "phase" },
-  { id: "essiccazione", label: "Essiccazione", color: "#5d6f80", icon: "sun", active: true, sortOrder: 90, semantic: "phase" },
-  { id: "rimontaggio", label: "Rimontaggio", color: "#4b6470", icon: "toolbox", active: true, sortOrder: 100, semantic: "phase" },
-  { id: "lucidatura", label: "Lucidatura", color: "#5a6d5a", icon: "spark", active: true, sortOrder: 110, semantic: "phase" },
-  { id: "controllo-qualita", label: "Controllo qualit\xE0", color: "#4a6d8a", icon: "checklist", active: true, sortOrder: 120, semantic: "phase" },
-  { id: "in-lavorazione", label: "In lavorazione", color: "#2f7a5a", icon: "play", active: true, sortOrder: 130, semantic: "in-work" },
-  { id: "pronta", label: "Pronta", color: "#2d7d63", icon: "flag", active: true, sortOrder: 140, semantic: "ready" },
-  { id: "consegnata", label: "Consegnata", color: "#2d7a3f", icon: "truck", active: true, sortOrder: 150, semantic: "delivered" },
-  { id: "bloccata", label: "Bloccata", color: "#8a3d3d", icon: "block", active: true, sortOrder: 160, semantic: "blocked" },
-  { id: "annullata", label: "Annullata", color: "#6b6b6b", icon: "x", active: true, sortOrder: 170, semantic: "cancelled" }
-];
-var LEGACY_TO_ID = {
-  "accettata": "accettata",
-  "confermata": "da-pianificare",
-  "in lavorazione": "in-lavorazione",
-  "preparazione": "preparazione",
-  "verniciatura": "verniciatura",
-  "rimontaggio": "rimontaggio",
-  "lucidatura": "lucidatura",
-  "lavaggio": "controllo-qualita",
-  "controllo qualit\xE0": "controllo-qualita",
-  "pronta": "pronta",
-  "consegnata": "consegnata",
-  "sospesa": "in-attesa",
-  "annullata": "annullata"
-};
-function ensureUniqueStatuses(items) {
-  const byId = /* @__PURE__ */ new Map();
-  for (const item of items) {
-    const id2 = slugify(item.id || item.label) || `stato-${crypto.randomUUID().slice(0, 8)}`;
-    if (byId.has(id2)) continue;
-    byId.set(id2, {
-      ...item,
-      id: id2,
-      label: item.label.trim() || id2,
-      color: item.color || "#5a5a5a",
-      icon: item.icon || "dot",
-      active: Boolean(item.active),
-      sortOrder: Number(item.sortOrder ?? 999),
-      semantic: item.semantic ?? "custom"
-    });
-  }
-  return Array.from(byId.values()).sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label, "it-IT"));
-}
-function normalizeVehicleStatuses(settings) {
-  const defaults = DEFAULT_VEHICLE_STATUSES;
-  const custom = Array.isArray(settings.vehicleStatuses) ? settings.vehicleStatuses : defaults;
-  const normalized = ensureUniqueStatuses(custom);
-  if (!normalized.length) return [...defaults];
-  return normalized;
-}
-function statusById(settings, id2) {
-  const normalizedId = slugify(id2);
-  return normalizeVehicleStatuses(settings).find((item) => item.id === normalizedId) ?? null;
-}
-function isVehicleStatusSemantic(settings, status, semantic) {
-  const found = statusById(settings, status);
-  if (found) return found.semantic === semantic;
-  const legacy = LEGACY_TO_ID[normalize(status)];
-  if (!legacy) return false;
-  const legacyFound = statusById(settings, legacy);
-  return legacyFound?.semantic === semantic;
-}
-function isVehicleWaitingForParts(settings, vehicle) {
-  return vehicle.partsStatus === "Mancanti" || vehicle.partsStatus === "Ordinati" || isVehicleStatusSemantic(settings, vehicle.status, "waiting-parts");
-}
-function isVehicleDeliveredStatus(settings, status) {
-  return isVehicleStatusSemantic(settings, status, "delivered");
 }
 
 // frontend/src/services/closedPlanningWork.ts
@@ -635,7 +538,7 @@ function rankPhaseOperators(data, job, phase, candidates, minutes, floor, ready)
 }
 
 // frontend/src/services/planner.ts
-var round2 = (value) => Math.round(value * 100) / 100;
+var round = (value) => Math.round(value * 100) / 100;
 var dayStartIso = (date) => `${date}T00:00:00.000Z`;
 var MAX_SCORE_DAYS = 30;
 var DEFAULT_PRIORITY_WEIGHTS = {
@@ -713,7 +616,7 @@ function planningInstantFloor(referenceDate, nowIso) {
   if (referenceDate === nowDate) return nowIso;
   return `${referenceDate}T00:00:00.000Z`;
 }
-var remainingHours = (vehicle) => Math.max(0, round2((vehicle.estimatedHours || 0) - (vehicle.workedHours || 0)));
+var remainingHours = (vehicle) => Math.max(0, round((vehicle.estimatedHours || 0) - (vehicle.workedHours || 0)));
 function minutesFromIso2(value) {
   const date = new Date(value);
   return date.getUTCHours() * 60 + date.getUTCMinutes();
@@ -744,11 +647,11 @@ function calculateDayCapacity(date, settings) {
   const protectedHours = normal2 * (1 - Math.min(100, Math.max(0, settings.safetyMarginPercent)) / 100);
   return {
     date,
-    nominal: round2(nominal),
-    normal: round2(normal2),
-    protected: round2(protectedHours),
+    nominal: round(nominal),
+    normal: round(normal2),
+    protected: round(protectedHours),
     committed: 0,
-    remaining: round2(protectedHours),
+    remaining: round(protectedHours),
     overload: 0,
     saturation: 0
   };
@@ -771,7 +674,7 @@ function sortPlanningVehicles(vehicles) {
 function availableFor(date, settings, usage, protectedMode) {
   const capacity = calculateDayCapacity(date, settings);
   const limit = protectedMode ? capacity.protected : capacity.normal;
-  return Math.max(0, round2(limit - (usage.get(date) ?? 0)));
+  return Math.max(0, round(limit - (usage.get(date) ?? 0)));
 }
 function allocate(vehicle, settings, usage, protectedMode, referenceDate, maxDays = 730) {
   let remaining = remainingHours(vehicle);
@@ -785,11 +688,11 @@ function allocate(vehicle, settings, usage, protectedMode, referenceDate, maxDay
     assignments.push({
       vehicleId: vehicle.id,
       date,
-      protectedHours: protectedMode ? round2(hours) : 0,
-      normalHours: protectedMode ? 0 : round2(hours)
+      protectedHours: protectedMode ? round(hours) : 0,
+      normalHours: protectedMode ? 0 : round(hours)
     });
-    usage.set(date, round2((usage.get(date) ?? 0) + hours));
-    remaining = round2(remaining - hours);
+    usage.set(date, round((usage.get(date) ?? 0) + hours));
+    remaining = round(remaining - hours);
   }
   return { assignments, delivery: assignments.at(-1)?.date ?? start, unallocated: remaining };
 }
@@ -830,7 +733,7 @@ function calculatePlanner(vehicles, settings, referenceDate = todayKey(), nowIso
       vehicleId: vehicle.id,
       calculatedDeliveryDate: protectedPlan.delivery,
       status,
-      missingHours: status === "red" ? round2(Math.max(0, remainingHours(vehicle) - normalAssignedByDeadline)) : 0,
+      missingHours: status === "red" ? round(Math.max(0, remainingHours(vehicle) - normalAssignedByDeadline)) : 0,
       delayWorkingDays: status === "red" && requested ? workingDaysBetween(requested, normalPlan.delivery, settings) : 0,
       suggestedDate: normalPlan.delivery,
       assignments: protectedPlan.assignments,
@@ -1012,7 +915,7 @@ function summarizeOperatorDay(data, operatorId, date, tasks) {
     overtimeMinutes: Math.max(0, actualMinutes - workingMinutes),
     advancedMinutes: tasks.filter((task) => task.isAdvancedFromFuture).reduce((sum, task) => sum + task.plannedMinutes, 0),
     completedPlannedMinutes,
-    efficiencyPercent: actualMinutes > 0 ? round2(completedPlannedMinutes / actualMinutes * 100) : 0
+    efficiencyPercent: actualMinutes > 0 ? round(completedPlannedMinutes / actualMinutes * 100) : 0
   };
 }
 function currentPaintReservations(data, floor) {
@@ -1361,6 +1264,7 @@ function generateOperatorPrograms(data, date = todayKey(), reason = "Ricalcolo a
       const operatorName = state.operator.name.trim() || "Operatore";
       const task = {
         id: `${item.independent ? "early-phase:" : ""}${crypto.randomUUID()}`,
+        manualOnlyStationWork: manualOnly,
         operatorId: state.operator.id,
         operatorName,
         vehicleId: item.vehicle.id,
@@ -1626,7 +1530,7 @@ var emptyData = {
 
 // frontend/src/services/workflow.ts
 var id = () => crypto.randomUUID();
-var round3 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
+var round2 = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 var JOB_PHASE_TEMPLATE = ["Smontaggio", "Lattoneria", "Preparazione", "Verniciatura", "Rimontaggio", "Lucidatura", "Lavaggio", "Controllo qualit\xE0"];
 var INTERNAL_COST_DEFAULT_LABELS = {
   personale: "Personale",
@@ -1651,7 +1555,7 @@ function defaultInternalMonthlyCostItems() {
 }
 function calculateInternalCostMonthlyTotals(plannerSettings) {
   const items = plannerSettings.internalCostSettings?.monthlyCostItems ?? defaultInternalMonthlyCostItems();
-  const consideredMonthlyCosts = round3(items.reduce((sum, item) => {
+  const consideredMonthlyCosts = round2(items.reduce((sum, item) => {
     if (!item.active) return sum;
     return sum + Math.max(0, Number(item.monthlyAmount ?? 0));
   }, 0));
@@ -1674,7 +1578,7 @@ function calculateInternalProductiveCapacity(plannerSettings, monthKey) {
       if (hours > 0) workingDaysPerMonth2++;
     }
     const efficiencyPercent2 = Math.min(100, Math.max(0, Number(plannerSettings.internalCostSettings?.productiveCapacity?.efficiencyPercent ?? plannerSettings.efficiencyPercent ?? 0)));
-    return { source: "planner", monthKey: key2, productiveOperators: operators.length, hoursPerOperatorPerDay: operators.length && workingDaysPerMonth2 ? round3(theoreticalHours2 / operators.length / workingDaysPerMonth2) : 0, workingDaysPerMonth: workingDaysPerMonth2, efficiencyPercent: efficiencyPercent2, theoreticalHours: round3(theoreticalHours2), productiveHours: round3(theoreticalHours2 * efficiencyPercent2 / 100) };
+    return { source: "planner", monthKey: key2, productiveOperators: operators.length, hoursPerOperatorPerDay: operators.length && workingDaysPerMonth2 ? round2(theoreticalHours2 / operators.length / workingDaysPerMonth2) : 0, workingDaysPerMonth: workingDaysPerMonth2, efficiencyPercent: efficiencyPercent2, theoreticalHours: round2(theoreticalHours2), productiveHours: round2(theoreticalHours2 * efficiencyPercent2 / 100) };
   }
   const capacity = plannerSettings.internalCostSettings?.productiveCapacity;
   const productiveOperators = Math.max(0, Number(capacity?.productiveOperators ?? 0));
@@ -1691,8 +1595,8 @@ function calculateInternalProductiveCapacity(plannerSettings, monthKey) {
     hoursPerOperatorPerDay,
     workingDaysPerMonth,
     efficiencyPercent,
-    theoreticalHours: round3(theoreticalHours),
-    productiveHours: round3(productiveHours)
+    theoreticalHours: round2(theoreticalHours),
+    productiveHours: round2(productiveHours)
   };
 }
 function resolveInternalHourlyRate(plannerSettings) {
@@ -1702,7 +1606,7 @@ function resolveInternalHourlyRate(plannerSettings) {
   const manualHourlyRate = Math.max(0, Number(plannerSettings.internalCostSettings?.manualHourlyRate ?? 0));
   const storedLegacyRate = Math.max(0, Number(plannerSettings.internalCostSettings?.internalHourlyRate ?? 0));
   const hasAutomaticInputs = Boolean(plannerSettings.internalCostSettings?.monthlyCostItems?.length) || capacity.productiveOperators > 0 || capacity.hoursPerOperatorPerDay > 0 || capacity.workingDaysPerMonth > 0;
-  const automaticHourlyRate = capacity.productiveHours > 0 ? round3(monthly.consideredMonthlyCosts / capacity.productiveHours) : hasAutomaticInputs ? 0 : storedLegacyRate;
+  const automaticHourlyRate = capacity.productiveHours > 0 ? round2(monthly.consideredMonthlyCosts / capacity.productiveHours) : hasAutomaticInputs ? 0 : storedLegacyRate;
   const effectiveHourlyRate = manualEnabled ? manualHourlyRate : automaticHourlyRate;
   return {
     ...monthly,
@@ -1732,25 +1636,25 @@ function estimateVehicleTotalMinutes(lines) {
 }
 
 // frontend/src/services/quoteHourBudget.ts
-var safe2 = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
-var round4 = (value) => Math.round(value * 100) / 100;
+var safe = (value) => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+var round3 = (value) => Math.round(value * 100) / 100;
 function quoteStructureRate(settings, monthKey) {
   const items = settings.internalCostSettings?.monthlyCostItems ?? [];
   const payrollCovered = (item) => item.coveredByOperatorRates ?? item.category === "personale";
-  const monthlyOverhead = round4(items.reduce((sum, item) => sum + (item.active && !payrollCovered(item) ? safe2(item.monthlyAmount) : 0), 0));
-  const excludedPayroll = round4(items.reduce((sum, item) => sum + (item.active && payrollCovered(item) ? safe2(item.monthlyAmount) : 0), 0));
+  const monthlyOverhead = round3(items.reduce((sum, item) => sum + (item.active && !payrollCovered(item) ? safe(item.monthlyAmount) : 0), 0));
+  const excludedPayroll = round3(items.reduce((sum, item) => sum + (item.active && payrollCovered(item) ? safe(item.monthlyAmount) : 0), 0));
   const capacity = calculateInternalProductiveCapacity(settings, monthKey);
   const hours = capacity.productiveHours;
   const manual = settings.internalCostSettings?.budgetUseManualStructureRate === true;
-  const rate = manual ? safe2(settings.internalCostSettings?.budgetManualStructureRate) : hours > 0 ? monthlyOverhead / hours : 0;
+  const rate = manual ? safe(settings.internalCostSettings?.budgetManualStructureRate) : hours > 0 ? monthlyOverhead / hours : 0;
   return {
     monthlyOverhead,
     excludedPayroll,
-    totalMonthlyCosts: round4(monthlyOverhead + excludedPayroll),
+    totalMonthlyCosts: round3(monthlyOverhead + excludedPayroll),
     allInRate: hours > 0 ? (monthlyOverhead + excludedPayroll) / hours : 0,
     capacitySource: capacity.source,
     monthKey: capacity.monthKey,
-    productiveHours: round4(hours),
+    productiveHours: round3(hours),
     rate,
     manual,
     error: rate <= 0 ? "Configura i costi di struttura e le ore produttive in Impostazioni \u2192 Costi e tariffe interne." : ""
@@ -1758,11 +1662,16 @@ function quoteStructureRate(settings, monthKey) {
 }
 function quoteOperatorRate(settings, operatorId) {
   const operator = settings.operators.find((item) => item.id === operatorId && item.active);
-  const rate = operator?.costMode === "external-extra" ? safe2(operator.externalHourlyCost ?? operator.hourlyCost) : safe2(operator?.hourlyCost);
+  const rate = operator?.costMode === "external-extra" ? safe(operator.externalHourlyCost ?? operator.hourlyCost) : safe(operator?.hourlyCost);
   return { operator, rate, error: !operator ? "Seleziona un operatore attivo." : rate <= 0 ? `Inserisci il costo orario di ${operator.name} in Impostazioni \u2192 Planner e tempi.` : "" };
 }
 
 // frontend/src/services/liveProduction.ts
+function isProductionLabourLine(line) {
+  if (["carrozzeria", "verniciatura", "meccanica"].includes(line.category)) return true;
+  if (line.category !== "altre") return false;
+  return Boolean(line.manualFastLine || line.manualPhaseTimes?.some((time) => time.minutes > 0 && time.phase) || line.minorDamageTimes || line.standardWorkId?.startsWith("elias-listino:"));
+}
 function applyLivePhaseChecks(data, checks) {
   let changed = false;
   const jobs = (data.jobs ?? []).map((job) => {
@@ -1788,6 +1697,724 @@ function applyLivePhaseChecks(data, checks) {
     return jobChanged ? { ...job, phases, history } : job;
   });
   return changed ? { ...data, jobs } : data;
+}
+
+// frontend/src/services/jobMaterialCosts.ts
+var round4 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+function calculateJobMaterialMargin(job) {
+  let estimatedMaterials = 0;
+  let otherCosts = 0;
+  let missingCosts = false;
+  for (const line of job.lines) {
+    const quantity = Math.max(0, line.quantity);
+    if (isProductionLabourLine(line)) {
+      const amount = Math.max(0, line.taxableAmount ?? quantity * line.unitPrice - line.discount);
+      const materials = Number.isFinite(line.budgetMaterialsCost) ? Math.max(0, line.budgetMaterialsCost) : amount * Math.max(0, Math.min(100, line.budgetMaterialsPercent ?? 20)) / 100;
+      estimatedMaterials += materials;
+      if (Number.isFinite(line.internalCostAmount) && Number(line.internalHourlyRateUsed) > 0) {
+        otherCosts += Math.max(0, line.internalCostAmount - (Number.isFinite(line.budgetMaterialsCost) ? materials : 0));
+      } else if (Number(line.internalHourlyRateUsed) > 0) {
+        otherCosts += Math.max(0, line.lineTotalMinutes ?? line.estimatedMinutes ?? 0) / 60 * line.internalHourlyRateUsed;
+      } else if (amount > 0) missingCosts = true;
+    } else {
+      const cost = line.budgetDirectUnitCost;
+      if (cost === void 0 && line.unitPrice > 0 && quantity > 0) missingCosts = true;
+      if (line.category === "materiali") estimatedMaterials += Math.max(0, cost ?? 0) * quantity;
+      else otherCosts += Math.max(0, cost ?? 0) * quantity;
+    }
+  }
+  estimatedMaterials = round4(estimatedMaterials);
+  otherCosts = round4(otherCosts);
+  const actual = job.materialActualCost?.amount;
+  const appliedMaterials = actual === void 0 ? estimatedMaterials : actual;
+  const marginBefore = missingCosts ? null : round4(job.taxableAmount - estimatedMaterials - otherCosts);
+  const margin = missingCosts ? null : round4(job.taxableAmount - appliedMaterials - otherCosts);
+  return {
+    estimatedMaterials,
+    actualMaterials: actual ?? null,
+    appliedMaterials,
+    otherCosts,
+    marginBefore,
+    margin,
+    marginPercent: margin === null ? null : job.taxableAmount > 0 ? round4(margin / job.taxableAmount * 100) : 0,
+    materialsSaving: actual === void 0 ? null : round4(estimatedMaterials - actual),
+    missingCosts
+  };
+}
+var consumableCategories = /* @__PURE__ */ new Set([
+  "vernice",
+  "trasparente",
+  "fondo",
+  "stucco",
+  "carta abrasiva",
+  "nastro e materiale da mascheratura",
+  "minuteria",
+  "materiali di lucidatura",
+  "materiale verniciatura"
+]);
+var costDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+function visitStart(job) {
+  const timestamps = [job.deliveredAt, ...(job.phases ?? []).flatMap((phase) => [phase.startedAt, phase.endedAt, phase.completedAt])];
+  const days = timestamps.filter((value) => !!value && Number.isFinite(Date.parse(value))).map((value) => costDate.format(new Date(value)));
+  if (job.entryDate) days.push(job.entryDate);
+  return days.sort()[0];
+}
+function recordedJobVehicleCosts(vehicle, job, jobs, deliveryDate) {
+  const start = visitStart(job);
+  const inVisit = (vehicle.costEntries ?? []).filter((entry) => entry.jobId === job.id || !entry.jobId && start && entry.usedAt >= start && entry.usedAt <= deliveryDate);
+  const plateKey = (plate) => plate.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const competing = jobs.filter((other) => other.id !== job.id && other.status !== "Annullata" && (other.vehicleId ? other.vehicleId === vehicle.id : plateKey(other.plate) === plateKey(vehicle.plate))).map((other) => {
+    const delivered = Date.parse(other.deliveredAt ?? "");
+    return { start: visitStart(other), end: Number.isFinite(delivered) ? costDate.format(new Date(delivered)) : void 0 };
+  });
+  const entries = inVisit.filter((entry) => entry.jobId === job.id || !competing.some((visit) => (!visit.start || entry.usedAt >= visit.start) && (!visit.end || entry.usedAt <= visit.end)));
+  const sum = (selected) => selected.length && selected.every((entry) => typeof entry.total === "number" && Number.isFinite(entry.total) && entry.total >= 0) ? round4(selected.reduce((total, entry) => total + entry.total, 0)) : void 0;
+  return {
+    materials: sum(entries.filter((entry) => consumableCategories.has(entry.category))),
+    parts: sum(entries.filter((entry) => entry.category === "ricambi")),
+    other: sum(entries.filter((entry) => entry.category !== "ricambi" && !consumableCategories.has(entry.category)))
+  };
+}
+
+// frontend/src/services/finalizedJobCosts.ts
+function finalizedJobCosts(job, vehicle, jobs, settings) {
+  const ownClosed = job.status === "Consegnata" || job.status === "Pronta consegna";
+  const latestVisit = vehicle && !jobs.some((other) => other.id !== job.id && other.vehicleId === vehicle.id && other.status !== "Annullata" && other.entryDate > job.entryDate);
+  const vehicleClosed = latestVisit && vehicle.status && (isVehicleStatusSemantic(settings, vehicle.status, "ready") || isVehicleStatusSemantic(settings, vehicle.status, "delivered"));
+  const finalized = job.status !== "Annullata" && Boolean(ownClosed || vehicleClosed);
+  const phaseEnds = job.phases.map((p) => p.completedAt || p.endedAt || "").filter(Boolean).sort();
+  const stamp = job.deliveredAt || (vehicleClosed ? vehicle?.deliveredAt : void 0) || phaseEnds.at(-1) || job.updatedAt;
+  const date = stamp && Number.isFinite(Date.parse(stamp)) ? new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(new Date(stamp)) : void 0;
+  const costs = date && vehicle ? recordedJobVehicleCosts(vehicle, job, jobs, date) : void 0;
+  return { finalized, date, costs };
+}
+
+// frontend/src/services/deliveredJobReport.ts
+var valid = (n) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+var unusedRemoval = (a) => a.activityStatus === "Rimosso" && !a.endedAt && a.workedMinutes === 0;
+var unresolvedAssignment = (a) => !a.endedAt && !unusedRemoval(a) || !!(a.endedAt && !valid(a.workedMinutes));
+function deliveredWorkPhases(job) {
+  return job.phases.filter((p) => p.name !== "Consegna" && (!p.notRequired || (p.tabletWorkedSeconds ?? 0) > 0 || p.operatorAssignments?.some((a) => a.workedMinutes > 0 || unresolvedAssignment(a))));
+}
+function assignmentOverlaps(a, b) {
+  const startA = Date.parse(a.startedAt), startB = Date.parse(b.startedAt);
+  const endA = a.endedAt ? Date.parse(a.endedAt) : Infinity;
+  const endB = b.endedAt ? Date.parse(b.endedAt) : Infinity;
+  if ([startA, startB, endA, endB].some(Number.isNaN)) return true;
+  return startA < endB && startB < endA;
+}
+function deliveredPhaseTime(phase) {
+  const signedSeconds = phase.tabletWorkedSeconds;
+  const signed = valid(signedSeconds);
+  const assignments = (phase.operatorAssignments ?? []).filter((a) => !unusedRemoval(a));
+  const tabletRows = assignments.filter((a) => a.id.startsWith("tablet:"));
+  const byTabletId = /* @__PURE__ */ new Map();
+  for (const row of tabletRows) {
+    const group = byTabletId.get(row.id) ?? [];
+    group.push(row);
+    byTabletId.set(row.id, group);
+  }
+  let conflictingTablet = false;
+  const tablet = [...byTabletId.values()].flatMap((group) => {
+    const first = group[0];
+    if (group.every((row) => row.operatorName === first.operatorName && row.startedAt === first.startedAt && row.endedAt === first.endedAt && row.workedMinutes === first.workedMinutes && row.activityStatus === first.activityStatus)) return [first];
+    conflictingTablet = true;
+    return [];
+  });
+  const closedTablet = tablet.filter((a) => a.endedAt && valid(a.workedMinutes));
+  const tabletSeconds = closedTablet.reduce((sum, a) => sum + a.workedMinutes * 60, 0);
+  const tabletTotal = signed ? Math.max(signedSeconds, tabletSeconds) : tabletSeconds;
+  const attributed = Math.abs(tabletTotal - tabletSeconds) <= 0.5;
+  const officeRows = assignments.filter((a) => !a.id.startsWith("tablet:"));
+  const byOfficeId = /* @__PURE__ */ new Map();
+  for (const row of officeRows) {
+    const group = byOfficeId.get(row.id) ?? [];
+    group.push(row);
+    byOfficeId.set(row.id, group);
+  }
+  let conflictingOffice = false;
+  const officeAssignments = [...byOfficeId.values()].flatMap((group) => {
+    const first = group[0];
+    if (group.every((row) => row.operatorName === first.operatorName && row.startedAt === first.startedAt && row.endedAt === first.endedAt && row.workedMinutes === first.workedMinutes && row.activityStatus === first.activityStatus)) return [first];
+    conflictingOffice = true;
+    return [];
+  });
+  const sameName = (a, b) => a.operatorName.trim().toLowerCase() === b.operatorName.trim().toLowerCase();
+  const overlapsTablet = (a) => (conflictingTablet ? tabletRows : tablet).filter((b) => sameName(a, b) && assignmentOverlaps(a, b));
+  const exactMirror = (a, b) => !!a.endedAt && !!b.endedAt && valid(a.workedMinutes) && valid(b.workedMinutes) && a.workedMinutes === b.workedMinutes && Date.parse(a.startedAt) === Date.parse(b.startedAt) && Date.parse(a.endedAt) === Date.parse(b.endedAt);
+  const ambiguousOffice = officeAssignments.some((a) => {
+    const overlaps = overlapsTablet(a);
+    return overlaps.length > 0 && (overlaps.length !== 1 || !exactMirror(a, overlaps[0]));
+  });
+  const independentOffice = officeAssignments.filter((a) => overlapsTablet(a).length === 0);
+  const office = attributed ? independentOffice : [];
+  const closedOffice = office.filter((a) => a.endedAt && valid(a.workedMinutes));
+  const closed = [...closedTablet, ...closedOffice];
+  const workedSeconds = tabletTotal + closedOffice.reduce((sum, a) => sum + a.workedMinutes * 60, 0);
+  const allClosed = !conflictingTablet && !conflictingOffice && closed.length === tablet.length + office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice;
+  return {
+    closed,
+    workedSeconds,
+    manual: office.length > 0,
+    timeComplete: allClosed && (signed || closed.length > 0),
+    assignmentsComplete: allClosed && attributed && (signed || closed.length > 0)
+  };
+}
+function deliveredJobReport(job) {
+  const phases = deliveredWorkPhases(job);
+  const groups = /* @__PURE__ */ new Map();
+  for (const phase of phases) {
+    const key2 = phase.sharedTimeKey || phase.id;
+    const item = groups.get(key2) ?? { label: "", plannedMinutes: 0, allowance: 0, workedSeconds: 0, missing: 0, manual: false };
+    item.label = [item.label, phaseDisplayName(phase.name)].filter(Boolean).join(" / ");
+    item.plannedMinutes += valid(phase.estimatedMinutes) ? phase.estimatedMinutes : 0;
+    if (phase.sharedTimeKey && valid(phase.sharedTimeMinutes)) item.allowance = Math.max(item.allowance, phase.sharedTimeMinutes);
+    const time = deliveredPhaseTime(phase);
+    item.workedSeconds += time.workedSeconds;
+    item.manual ||= time.manual;
+    if (!time.timeComplete) item.missing++;
+    groups.set(key2, item);
+  }
+  const rows = [...groups.values()].map((g) => ({ ...g, plannedMinutes: g.allowance > 0 ? g.allowance : g.plannedMinutes }));
+  const missing = rows.reduce((sum, r) => sum + r.missing, 0);
+  const workedSeconds = rows.reduce((sum, r) => sum + r.workedSeconds, 0);
+  const plannedSeconds = rows.reduce((sum, r) => sum + r.plannedMinutes * 60, 0);
+  const complete = phases.length > 0 && missing === 0;
+  return {
+    rows,
+    missing,
+    workedSeconds,
+    plannedSeconds,
+    complete,
+    manual: rows.some((r) => r.manual),
+    differenceSeconds: complete && rows.every((r) => r.plannedMinutes > 0) ? plannedSeconds - workedSeconds : null,
+    materials: calculateJobMaterialMargin(job)
+  };
+}
+
+// frontend/src/services/closedJobMargin.ts
+var cents = (amount) => Math.round((amount + Number.EPSILON) * 100);
+var knownAmount = (amount) => typeof amount === "number" && Number.isFinite(amount) && amount >= 0;
+function operatorHourlyCost(operator) {
+  const rate = operator.costMode === "external-extra" ? operator.externalHourlyCost ?? operator.hourlyCost : operator.hourlyCost;
+  return knownAmount(rate) && rate > 0 ? rate : null;
+}
+function recordedPhaseLabor(phase, operators) {
+  const { closed, assignmentsComplete } = deliveredPhaseTime(phase);
+  const workers = closed.filter((assignment) => assignment.workedMinutes > 0).map((assignment) => {
+    const name = assignment.operatorName.trim();
+    const byId = operators.find((operator2) => assignment.id === "tablet:" + operator2.id);
+    const byName = operators.filter((operator2) => operator2.name.trim().toLowerCase() === name.toLowerCase());
+    const operator = assignment.id.startsWith("tablet:") ? byId : byName.length === 1 ? byName[0] : void 0;
+    return {
+      id: operator?.id ?? (assignment.id.startsWith("tablet:") ? "unmatched:" + assignment.id : "unmatched:" + name.toLowerCase()),
+      name: operator?.name ?? name,
+      seconds: assignment.workedMinutes * 60,
+      rate: operator ? operatorHourlyCost(operator) : null
+    };
+  });
+  return { workers, complete: assignmentsComplete && workers.every((worker) => worker.rate !== null) };
+}
+function closedJobPartsCost(job, recordedParts) {
+  if (knownAmount(recordedParts)) return { partsCents: cents(recordedParts), availablePartsCents: cents(recordedParts), partsEstimated: false };
+  let parts = 0;
+  let partsEstimated = false;
+  let missingPartsCost = false;
+  for (const line of job.lines) {
+    if (line.category !== "ricambi" || line.quantity <= 0) continue;
+    if (knownAmount(line.budgetDirectUnitCost)) {
+      parts += line.quantity * line.budgetDirectUnitCost;
+      partsEstimated = true;
+    } else {
+      missingPartsCost = true;
+    }
+  }
+  return { partsCents: missingPartsCost ? null : cents(parts), availablePartsCents: cents(parts), partsEstimated };
+}
+function jobOtherDirectCost(job, recorded, finalized) {
+  if (knownAmount(recorded)) return { cents: cents(recorded), estimated: false };
+  const directLines = job.lines.filter((line) => line.quantity > 0 && !isProductionLabourLine(line) && line.category !== "ricambi" && line.category !== "materiali");
+  if (directLines.some((line) => finalized || !knownAmount(line.budgetDirectUnitCost))) {
+    return { cents: null, estimated: false };
+  }
+  return {
+    cents: cents(directLines.reduce((sum, line) => sum + (line.budgetDirectUnitCost ?? 0) * line.quantity, 0)),
+    estimated: directLines.length > 0
+  };
+}
+function closedJobMargin(job, operators, recordedMaterials, recordedParts, finalized = false) {
+  const { complete, workedSeconds, materials } = deliveredJobReport(job);
+  const revenueCents = knownAmount(job.taxableAmount) ? cents(job.taxableAmount) : null;
+  const hourlyRevenue = complete && workedSeconds > 0 && revenueCents !== null ? revenueCents / 100 * 3600 / workedSeconds : null;
+  const { partsCents, availablePartsCents, partsEstimated } = closedJobPartsCost(job, recordedParts);
+  const workers = /* @__PURE__ */ new Map();
+  let laborComplete = complete;
+  const phasesWithoutTime = /* @__PURE__ */ new Set();
+  for (const phase of deliveredWorkPhases(job)) {
+    if (!deliveredPhaseTime(phase).timeComplete) phasesWithoutTime.add(phase.name);
+    const labor = recordedPhaseLabor(phase, operators);
+    if (!labor.complete) laborComplete = false;
+    for (const worker of labor.workers) {
+      const total = workers.get(worker.id);
+      if (total) total.seconds += worker.seconds;
+      else workers.set(worker.id, { ...worker });
+    }
+  }
+  const operatorLabor = [...workers.values()].map(({ id: id2, name, seconds, rate }) => ({
+    id: id2,
+    name,
+    seconds,
+    costCents: rate === null ? null : cents(seconds / 3600 * rate)
+  }));
+  const availableLaborCents = operatorLabor.reduce((sum, worker) => sum + (worker.costCents ?? 0), 0);
+  const laborCents = laborComplete ? availableLaborCents : null;
+  const materialCost = materials.actualMaterials ?? recordedMaterials ?? (!finalized && job.lines.length > 0 ? materials.estimatedMaterials : void 0);
+  const materialCents = knownAmount(materialCost) ? cents(materialCost) : null;
+  const materialsToConfirm = materials.actualMaterials === null && recordedMaterials === void 0 && materialCents !== null;
+  const marginCents = (!finalized || !partsEstimated) && revenueCents !== null && materialCents !== null && partsCents !== null && laborCents !== null ? revenueCents - materialCents - partsCents - laborCents : null;
+  const availableMarginCents = revenueCents === null ? null : revenueCents - (materialCents ?? 0) - availablePartsCents - availableLaborCents;
+  return {
+    complete,
+    workedSeconds,
+    revenueCents,
+    hourlyRevenue,
+    marginCents,
+    laborComplete,
+    operatorLabor,
+    materialsToConfirm,
+    materialCents,
+    laborCents,
+    partsCents,
+    partsEstimated,
+    phasesWithoutTime: [...phasesWithoutTime],
+    availableMarginCents,
+    availableLaborCents,
+    availablePartsCents
+  };
+}
+
+// frontend/src/services/goalProgress.ts
+var romeDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+var dayOf = (timestamp) => timestamp && Number.isFinite(Date.parse(timestamp)) ? romeDate.format(new Date(timestamp)) : void 0;
+var federicaOfficeMinutes = 4 * 60;
+var cents2 = (amount) => Math.round((amount + Number.EPSILON) * 100);
+function goalWeekStart(date) {
+  return addDays(date, -(((/* @__PURE__ */ new Date(date + "T12:00:00Z")).getUTCDay() + 6) % 7));
+}
+function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new Date()), vehicleWork, selection) {
+  const settings = data.plannerSettings;
+  const month = today.slice(0, 7);
+  const monthGoal = Math.max(0, settings.monthlyMarginGoal ?? 0);
+  const day = selection?.day ?? today;
+  const monday = goalWeekStart(selection?.week ?? today);
+  const week = Array.from({ length: 7 }, (_, index) => addDays(monday, index));
+  const weekEnd = week[6] < today ? week[6] : today;
+  const operators = settings.operators.filter((operator) => operator.active);
+  const capacity = (date) => operators.length ? operators.reduce((sum, operator) => sum + workingMinutesForDate(date, settings, operator), 0) : Number(isWorkingDate(date, settings));
+  const monthCapacity = /* @__PURE__ */ new Map();
+  const dailyGoal = (date) => {
+    const monthKey = date.slice(0, 7);
+    const target = monthKey === month ? monthGoal : Math.max(0, settings.monthlyGoalHistory?.find((record) => record.monthKey === monthKey)?.marginGoal ?? 0);
+    if (target === 0) return 0;
+    if (!monthCapacity.has(monthKey)) {
+      const [year2, monthNumber2] = monthKey.split("-").map(Number);
+      const days = new Date(Date.UTC(year2, monthNumber2, 0)).getUTCDate();
+      monthCapacity.set(monthKey, Array.from({ length: days }, (_, index) => capacity(addDays(monthKey + "-01", index))).reduce((a, b) => a + b, 0));
+    }
+    const total = monthCapacity.get(monthKey) ?? 0;
+    return total > 0 ? target * capacity(date) / total : 0;
+  };
+  const production = [];
+  const vehicles = new Map(data.vehicles.map((vehicle) => [vehicle.id, vehicle]));
+  const jobsByVehicle = /* @__PURE__ */ new Map();
+  for (const job of data.jobs ?? []) {
+    if (job.vehicleId) jobsByVehicle.set(job.vehicleId, (jobsByVehicle.get(job.vehicleId) ?? 0) + 1);
+  }
+  const internalIds = new Set(settings.operators.filter((op) => op.costMode !== "external-extra" && !op.isOwner).map((op) => op.id));
+  for (const job of data.jobs ?? []) {
+    const vehicle = job.vehicleId ? vehicles.get(job.vehicleId) : void 0;
+    if (job.status === "Annullata" || vehicle && isVehicleStatusSemantic(settings, vehicle.status, "cancelled")) continue;
+    const uniqueVehicleJob = vehicle && jobsByVehicle.get(vehicle.id) === 1;
+    const vehicleDelivery = uniqueVehicleJob && isVehicleStatusSemantic(settings, vehicle.status, "delivered") ? dayOf(vehicle.deliveredAt) : void 0;
+    const matchingDelivery = vehicleDelivery && vehicleDelivery >= job.entryDate ? vehicleDelivery : void 0;
+    const deliveryDate = job.status === "Consegnata" ? dayOf(job.deliveredAt) ?? matchingDelivery : matchingDelivery;
+    const closure = finalizedJobCosts(job, vehicle, data.jobs ?? [], settings);
+    const finalized = closure.finalized;
+    const accountingDate = deliveryDate ?? (finalized ? closure.date : void 0);
+    const materials = calculateJobMaterialMargin(job);
+    const costs = closure.costs;
+    const materialCost = materials.actualMaterials ?? costs?.materials ?? (finalized ? void 0 : materials.estimatedMaterials);
+    const { partsCents, partsEstimated } = closedJobPartsCost(job, costs?.parts);
+    const other = jobOtherDirectCost(job, costs?.other, finalized);
+    const provisional = materials.actualMaterials === null && costs?.materials === void 0 || partsEstimated || other.estimated;
+    const netBeforeLabor = Number.isFinite(job.taxableAmount) && partsCents !== null && (!finalized || !partsEstimated) && materialCost !== void 0 && Number.isFinite(materialCost) && other.cents !== null ? cents2(job.taxableAmount) - partsCents - cents2(materialCost) - other.cents : null;
+    const phases = deliveredWorkPhases(job);
+    const sharedCounts = /* @__PURE__ */ new Map();
+    for (const phase of phases) {
+      if (phase.sharedTimeKey && !phase.notRequired) sharedCounts.set(phase.sharedTimeKey, (sharedCounts.get(phase.sharedTimeKey) ?? 0) + 1);
+    }
+    const weights = phases.map((phase) => phase.notRequired ? 0 : Math.max(0, phase.sharedTimeKey && phase.sharedTimeMinutes !== void 0 ? phase.sharedTimeMinutes / (sharedCounts.get(phase.sharedTimeKey) ?? 1) : phase.estimatedMinutes || 0));
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    let creditedMargin = 0;
+    let creditedInternalLabor = 0;
+    let creditedRevenue = 0;
+    const revenueCents = Number.isFinite(job.taxableAmount) ? cents2(job.taxableAmount) : 0;
+    phases.forEach((phase, index) => {
+      const date = phase.status === "Completata" ? dayOf(phase.completedAt || phase.endedAt) : void 0;
+      if (!date || date > today || deliveryDate && date > deliveryDate) return;
+      const labor = recordedPhaseLabor(phase, settings.operators);
+      const laborCents = labor.complete ? cents2(labor.workers.reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0)) : null;
+      const marginCents = netBeforeLabor !== null && laborCents !== null ? Math.round(totalWeight > 0 ? netBeforeLabor * weights[index] / totalWeight : 0) - laborCents : null;
+      const producedCents = phase.completedByName === "Ufficio \xB7 Consegna" || totalWeight === 0 ? 0 : Math.min(revenueCents - creditedRevenue, Math.round(revenueCents * weights[index] / totalWeight));
+      creditedRevenue += producedCents;
+      creditedMargin += marginCents ?? 0;
+      const internalLaborCents = marginCents === null ? 0 : cents2(labor.workers.filter((worker) => internalIds.has(worker.id)).reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0));
+      creditedInternalLabor += internalLaborCents;
+      production.push({ date, marginCents, provisional: provisional || !finalized, internalLaborCents, producedCents });
+    });
+    if (accountingDate && accountingDate <= today) {
+      const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, finalized);
+      const marginCents = closed.marginCents === null || other.cents === null ? null : closed.marginCents - other.cents - creditedMargin;
+      const internalLaborCents = marginCents === null ? 0 : closed.operatorLabor.filter((worker) => internalIds.has(worker.id)).reduce((sum, worker) => sum + (worker.costCents ?? 0), 0) - creditedInternalLabor;
+      production.push({ date: accountingDate, marginCents, provisional, internalLaborCents, producedCents: revenueCents - creditedRevenue });
+    }
+  }
+  const federica = operators.filter((operator) => operator.name.trim().toLowerCase() === "federica");
+  const vehicleSeconds = /* @__PURE__ */ new Map();
+  for (const entry of data.historicalActuals ?? []) {
+    if (entry.kind === "hours" && Number.isFinite(entry.productiveSeconds) && entry.productiveSeconds >= 0) {
+      vehicleSeconds.set(`${entry.operatorId}/${entry.date}`, entry.productiveSeconds);
+    }
+  }
+  for (const entry of vehicleWork ?? []) {
+    if (Number.isFinite(entry.seconds) && entry.seconds >= 0) {
+      vehicleSeconds.set(`${entry.operatorId}/${entry.date}`, entry.seconds);
+    }
+  }
+  const currentCalendar = { ...settings, operatorDayExtensions: [] };
+  const currentWeekStart = goalWeekStart(today);
+  const liveWorkStart = currentWeekStart < month + "-01" ? currentWeekStart : month + "-01";
+  const outsideCosts = [];
+  const intervals = [[day, day], [monday, weekEnd], [month + "-01", today]];
+  const periodDays = /* @__PURE__ */ new Set();
+  for (const [start, end] of intervals) {
+    for (let date = start; date <= end; date = addDays(date, 1)) periodDays.add(date);
+  }
+  for (const date of periodDays) {
+    for (const operator of federica) {
+      const productionMinutes = workingMinutesForDate(date, currentCalendar, operator);
+      if (productionMinutes <= 0) continue;
+      const recorded = vehicleSeconds.get(`${operator.id}/${date}`);
+      const seconds = recorded === void 0 && (vehicleWork === void 0 || date < liveWorkStart) ? null : federicaOfficeMinutes * 60 + Math.max(0, productionMinutes * 60 - (recorded ?? 0));
+      const rate = operatorHourlyCost(operator);
+      const costCents = seconds === null || seconds > 0 && rate === null ? null : cents2(seconds / 3600 * (rate ?? 0));
+      outsideCosts.push({ date, seconds, costCents, internal: operator.costMode !== "external-extra" && !operator.isOwner });
+    }
+  }
+  const billed = [
+    ...data.invoices.filter(isRealizedInvoice).map((invoice) => ({ date: invoice.issueDate, amount: invoice.taxableAmount || 0 })),
+    ...historicalRevenues(data)
+  ];
+  const period = (label, start, goal, end = today) => {
+    const includes = (date) => date >= start && date <= end;
+    const recognized = production.filter((entry) => includes(entry.date));
+    const expenses = outsideCosts.filter((entry) => includes(entry.date));
+    const offVehicleCostCents = expenses.reduce((sum, entry) => sum + (entry.costCents ?? 0), 0);
+    const recognizedInternalLabor = (recognized.reduce((sum, entry) => sum + entry.internalLaborCents, 0) + expenses.filter((entry) => entry.internal).reduce((sum, entry) => sum + (entry.costCents ?? 0), 0)) / 100;
+    const payrollActual = label === "Mese" ? monthlyPayrollActual(settings, month) : void 0;
+    const payrollAdjustment = payrollActual ? cents2(payrollActual.amount - recognizedInternalLabor) / 100 : 0;
+    const done = (recognized.reduce((sum, entry) => sum + (entry.marginCents ?? 0), 0) - offVehicleCostCents) / 100 - payrollAdjustment;
+    const offVehicleTimeIncomplete = expenses.some((entry) => entry.seconds === null);
+    const offVehicleCostIncomplete = expenses.some((entry) => entry.costCents === null);
+    const incomplete = recognized.some((entry) => entry.marginCents === null) || offVehicleCostIncomplete;
+    const provisional = recognized.some((entry) => entry.marginCents !== null && entry.provisional);
+    const hasMargin = !incomplete || recognized.some((entry) => entry.marginCents !== null) || offVehicleCostCents > 0;
+    const invoiced = billed.reduce((sum, entry) => includes(entry.date) ? sum + entry.amount : sum, 0);
+    const target = cents2(goal) / 100;
+    const produced = recognized.reduce((sum, entry) => sum + entry.producedCents, 0) / 100;
+    const revenueGoal = label === "Mese" ? Math.max(0, settings.monthlyRevenueGoal || 0) : null;
+    return {
+      label,
+      produced,
+      revenueGoal,
+      recognizedInternalLabor,
+      payrollActual: payrollActual?.amount,
+      payrollAdjustment,
+      goal: target,
+      done,
+      billed: cents2(invoiced) / 100,
+      incomplete,
+      provisional,
+      hasMargin,
+      offVehicleHours: expenses.reduce((sum, entry) => sum + (entry.seconds ?? 0), 0) / 3600,
+      offVehicleCost: offVehicleCostCents / 100,
+      offVehicleCostIncomplete,
+      offVehicleTimeIncomplete,
+      gap: Math.max(0, cents2(target - done)) / 100,
+      percent: target > 0 && !incomplete ? 100 * done / target : null
+    };
+  };
+  const monthlyProgress = period("Mese", month + "-01", monthGoal);
+  const remainingMargin = Math.max(0, monthGoal - monthlyProgress.done);
+  const [year, monthNumber] = month.split("-").map(Number);
+  const monthEnd = month + "-" + String(new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()).padStart(2, "0");
+  const remainingCapacity = (start, end) => {
+    let minutes = 0;
+    for (let date = start; date <= end; date = addDays(date, 1)) minutes += capacity(date);
+    return minutes;
+  };
+  const monthMinutesLeft = remainingCapacity(today, monthEnd);
+  const share = (start, end) => monthMinutesLeft > 0 && start <= end ? remainingMargin * remainingCapacity(start, end) / monthMinutesLeft : 0;
+  const todayActual = period("Oggi", today, 0, today).done;
+  const weekActual = period("Settimana", monday, 0, weekEnd).done;
+  const currentDayGoal = day === today && monthMinutesLeft > 0 ? todayActual + share(today, today) : dailyGoal(day);
+  const currentWeekGoal = monday === goalWeekStart(today) && monthMinutesLeft > 0 ? weekActual + share(today, week[6] < monthEnd ? week[6] : monthEnd) : week.reduce((sum, date) => sum + dailyGoal(date), 0);
+  return [
+    period("Oggi", day, currentDayGoal, day),
+    period("Settimana", monday, currentWeekGoal, weekEnd),
+    monthlyProgress
+  ];
+}
+
+// frontend/src/services/marginTargetRate.ts
+var romeDate2 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+
+// frontend/src/services/monthlyOverheadBudget.ts
+var cents3 = (value) => value !== null && Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100)) ? Math.round(value * 100) : null;
+function monthlyOverheadBudget(input) {
+  const productionCoverage = input.productionCoverageComplete === void 0 ? {} : { productionCoverageComplete: input.productionCoverageComplete };
+  const unknown = { monthKey: input.monthKey, baseGoal: null, coverageComplete: false, ...productionCoverage };
+  if (!input.coverageComplete || input.costs === null) return unknown;
+  const profit = cents3(input.desiredProfit);
+  if (profit === null) return unknown;
+  let total = profit;
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of input.costs) {
+    if (!item.active) continue;
+    if (!item.id || seen.has(item.id)) return unknown;
+    seen.add(item.id);
+    if (item.category === "personale" || item.coveredByOperatorRates === true) continue;
+    const amount = cents3(item.monthlyAmount);
+    if (amount === null) return unknown;
+    total += amount;
+    if (!Number.isSafeInteger(total)) return unknown;
+  }
+  return { monthKey: input.monthKey, baseGoal: total / 100, coverageComplete: true, ...productionCoverage };
+}
+
+// frontend/src/services/monthlyMarginLedger.ts
+var cents4 = (value) => value !== null && Number.isFinite(value) ? Math.round(value * 100) : null;
+function nextMonth(key2) {
+  const [year, month] = key2.split("-").map(Number);
+  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+}
+function monthlyMarginLedger(months, openingCarry = 0) {
+  let carry = cents4(openingCarry);
+  if (carry !== null) carry = Math.max(0, carry);
+  let carryProvisional = false;
+  let previous;
+  return [...months].sort((a, b) => a.monthKey.localeCompare(b.monthKey)).map((month) => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month.monthKey)) throw new Error("Invalid margin ledger month");
+    if (previous === month.monthKey) throw new Error("Duplicate margin ledger month");
+    if (previous && nextMonth(previous) !== month.monthKey) {
+      carry = null;
+      carryProvisional = false;
+    }
+    previous = month.monthKey;
+    const base = cents4(month.baseGoal);
+    const actual = cents4(month.marginProduced);
+    const target = base === null || carry === null ? null : Math.max(0, base) + carry;
+    const remaining = target === null || actual === null || month.incomplete ? null : Math.max(0, target - actual);
+    const result = {
+      monthKey: month.monthKey,
+      baseGoal: base === null ? null : Math.max(0, base) / 100,
+      carryIn: carry === null ? null : carry / 100,
+      target: target === null ? null : target / 100,
+      marginProduced: actual === null ? null : actual / 100,
+      remaining: remaining === null ? null : remaining / 100,
+      incomplete: remaining === null,
+      carryProvisional: carry !== null && carryProvisional,
+      provisional: carryProvisional || month.provisional === true
+    };
+    carryProvisional = remaining !== null && result.provisional;
+    carry = remaining;
+    return result;
+  });
+}
+
+// frontend/src/services/productionMarginLedger.ts
+function productionMarginLedger(data, budgets, today, openingCarry, vehicleWorkByMonth = {}) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])-\d{2}$/.test(today) || !Number.isFinite(Date.parse(today)) || new Date(today).toISOString().slice(0, 10) !== today) {
+    throw new Error("Invalid production ledger date");
+  }
+  const currentMonth = today.slice(0, 7);
+  const inputs = budgets.map((budget) => {
+    const { monthKey, baseGoal, coverageComplete, productionCoverageComplete } = budget;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey) || monthKey > currentMonth) {
+      throw new Error("Invalid or future production ledger month");
+    }
+    if (!(productionCoverageComplete ?? coverageComplete)) return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: null, incomplete: true };
+    const [year, month] = monthKey.split("-").map(Number);
+    const end = monthKey === currentMonth ? today : monthKey + "-" + String(new Date(Date.UTC(year, month, 0)).getUTCDate()).padStart(2, "0");
+    const work = vehicleWorkByMonth[monthKey]?.filter((row) => row.date.startsWith(monthKey) && row.date <= end);
+    const progress = calculateGoalProgress(data, end, work)[2];
+    return { monthKey, baseGoal: coverageComplete ? baseGoal : null, marginProduced: progress.hasMargin ? progress.done : null, incomplete: progress.incomplete || !coverageComplete, provisional: progress.provisional };
+  });
+  return monthlyMarginLedger(inputs, openingCarry);
+}
+
+// frontend/src/services/configuredMonthlyMarginLedger.ts
+var validMonth = (month) => /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
+var validAmount = (value) => typeof value === "number" && Number.isFinite(value) && value >= 0 && Number.isSafeInteger(Math.round(value * 100));
+function configuredMonthlyMarginLedger(data, today, vehicleWork) {
+  const config = data.plannerSettings.monthlyMarginCarry;
+  if (!config) return void 0;
+  const current = today.slice(0, 7);
+  const unknown = () => ({ monthKey: current, baseGoal: null, coverageComplete: false, productionCoverageComplete: false });
+  if (!validMonth(config.startMonth) || config.startMonth > current || !Array.isArray(config.months)) {
+    return productionMarginLedger(data, [unknown()], today, null);
+  }
+  const records = /* @__PURE__ */ new Map();
+  const duplicates = /* @__PURE__ */ new Set();
+  for (const record of config.months) {
+    if (!validMonth(record.monthKey) || record.monthKey < config.startMonth || record.monthKey > current) continue;
+    if (records.has(record.monthKey)) duplicates.add(record.monthKey);
+    records.set(record.monthKey, record);
+  }
+  const months = [.../* @__PURE__ */ new Set([config.startMonth, current, ...records.keys()])].sort();
+  const budgets = months.map((monthKey) => {
+    const record = duplicates.has(monthKey) ? void 0 : records.get(monthKey);
+    if (monthKey === current) return monthlyOverheadBudget({
+      monthKey,
+      costs: data.plannerSettings.internalCostSettings?.monthlyCostItems ?? null,
+      desiredProfit: record && validAmount(record.desiredProfit) ? record.desiredProfit : null,
+      coverageComplete: record?.budgetConfirmed === true,
+      productionCoverageComplete: record?.productionCoverageComplete === true
+    });
+    return {
+      monthKey,
+      baseGoal: record?.budgetConfirmed === true && validAmount(record.historicalBaseGoal) ? record.historicalBaseGoal : null,
+      coverageComplete: record?.budgetConfirmed === true && validAmount(record.historicalBaseGoal),
+      productionCoverageComplete: record?.historicalProductionCoverageComplete === true
+    };
+  });
+  return productionMarginLedger(
+    data,
+    budgets,
+    today,
+    validAmount(config.openingCarry) ? config.openingCarry : null,
+    { [current]: vehicleWork }
+  );
+}
+var romeDate3 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+
+// frontend/src/services/serverMarginSnapshot.ts
+var romeDate4 = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+function serverMarginSnapshot(actual, state) {
+  if (!actual.plannerSettings.monthlyMarginCarry) return void 0;
+  const today = romeDate4.format(new Date(state.serverNow));
+  const row = configuredMonthlyMarginLedger(actual, today, state.vehicleWork)?.find((item) => item.monthKey === today.slice(0, 7));
+  return row ? { ...row, asOf: state.serverNow } : void 0;
+}
+
+// frontend/src/services/nightlyEconomics.ts
+var safe2 = (v) => Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0;
+var round5 = (v) => Math.round(v * 100) / 100;
+var ceil = (v) => Math.ceil(v * 100 - 1e-8) / 100;
+function calculateNightlyEconomics(data, state, plannedFor) {
+  const settings = data.plannerSettings, monthKey = plannedFor.slice(0, 7), start = monthKey + "-01";
+  const [year, month] = monthKey.split("-").map(Number);
+  const end = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(state.serverNow));
+  const asOfDay = parts.slice(0, 10), fraction = (Number(parts.slice(11, 13)) * 60 + Number(parts.slice(14, 16))) / 1440;
+  const daysInMonth = Number(end.slice(-2));
+  const work = withHistoricalHours(data, state.dailyWork ?? []).filter((e) => e.date >= start && e.date <= end && e.date <= asOfDay);
+  const observationStart = work.filter((e) => safe2(e.paidSeconds) > 0 || safe2(e.productiveSeconds) > 0).map((e) => e.date).sort()[0] ?? null;
+  const observedDays = observationStart ? Math.max(0, (Date.parse((asOfDay > end ? addDays(end, 1) : asOfDay) + "T00:00:00Z") - Date.parse(observationStart + "T00:00:00Z")) / 864e5 + (asOfDay > end ? 0 : fraction)) : 0;
+  const elapsedFraction = observedDays / daysInMonth;
+  const productiveHours = work.reduce((sum, e) => sum + safe2(e.productiveSeconds) / 3600, 0);
+  const paidHours = work.reduce((sum, e) => sum + safe2(e.paidSeconds) / 3600, 0);
+  const items = (settings.internalCostSettings?.monthlyCostItems ?? []).filter((i) => i.active);
+  const monthlyFixedCosts = items.reduce((sum, i) => sum + safe2(i.monthlyAmount), 0);
+  const payrollInMonthlyCosts = items.some((i) => (i.category === "personale" || i.coveredByOperatorRates === true) && safe2(i.monthlyAmount) > 0);
+  const payroll = monthlyPayrollActual(settings, monthKey);
+  let laborCosts = 0, missingLaborCost = false;
+  for (const entry of work) {
+    const op = settings.operators.find((o) => o.id === entry.operatorId);
+    if ((payrollInMonthlyCosts || payroll) && op && op.costMode !== "external-extra" && !op.isOwner) continue;
+    const rate = op?.costMode === "external-extra" ? safe2(op.externalHourlyCost ?? op.hourlyCost) : safe2(op?.hourlyCost);
+    if (safe2(entry.paidSeconds) > 0 && rate <= 0) missingLaborCost = true;
+    laborCosts += safe2(entry.paidSeconds) / 3600 * rate;
+  }
+  const historicalOperatingCosts = observationStart ? historicalCosts(data).filter((row) => row.date >= observationStart && row.date <= end && row.date <= asOfDay).reduce((sum, row) => sum + row.amount, 0) : 0;
+  const configuredPayroll = items.filter((i) => i.category === "personale" || i.coveredByOperatorRates === true).reduce((sum, i) => sum + safe2(i.monthlyAmount), 0) * elapsedFraction;
+  const accruedCosts = monthlyFixedCosts * elapsedFraction + laborCosts + historicalOperatingCosts + (payroll ? payroll.amount - configuredPayroll : 0);
+  const operators = settings.operators.filter((o) => o.active);
+  const manual = settings.internalCostSettings?.productiveCapacity;
+  const calendarDates = [];
+  for (let d = start; d <= end; d = addDays(d, 1)) if (isWorkingDate(d, settings)) calendarDates.push(d);
+  const theoretical = (date) => operators.length ? operators.reduce((sum, op) => sum + workingMinutesForDate(date, settings, op) / 60, 0) : isWorkingDate(date, settings) && calendarDates.length ? safe2(manual?.productiveOperators) * safe2(manual?.hoursPerOperatorPerDay) * safe2(manual?.workingDaysPerMonth) / calendarDates.length : 0;
+  const dates = [];
+  const firstByOperator = new Map(operators.map((op) => [op.id, work.filter((e) => e.operatorId === op.id && (safe2(e.paidSeconds) > 0 || safe2(e.productiveSeconds) > 0)).map((e) => e.date).sort()[0]]));
+  const completedObservedDates = new Set(work.filter((e) => e.date < plannedFor && e.date < asOfDay && (safe2(e.paidSeconds) > 0 || safe2(e.productiveSeconds) > 0)).map((e) => e.date));
+  let elapsedScheduledHours = 0, elapsedProductiveHours = 0;
+  for (let d = start; d <= end; d = addDays(d, 1)) {
+    const hours = theoretical(d);
+    if (d < plannedFor && d < asOfDay) elapsedScheduledHours += operators.reduce((sum, op) => sum + (firstByOperator.get(op.id) && d >= firstByOperator.get(op.id) ? workingMinutesForDate(d, settings, op) / 60 : 0), 0);
+    if (d >= plannedFor && hours > 0) dates.push({ date: d, hours });
+  }
+  for (const e of work) if (e.date < plannedFor && e.date < asOfDay) elapsedProductiveHours += safe2(e.productiveSeconds) / 3600;
+  const measured = completedObservedDates.size >= 5 && operators.length > 0 && operators.every((op) => Boolean(firstByOperator.get(op.id))) && elapsedScheduledHours > 0 && elapsedProductiveHours > 0;
+  const utilization = measured ? Math.min(1, elapsedProductiveHours / elapsedScheduledHours) : Math.min(1, safe2(manual?.efficiencyPercent ?? settings.efficiencyPercent) / 100);
+  const forecast = dates.map((d) => ({ date: d.date, hours: Math.max(0, d.hours * utilization - work.filter((e) => e.date === d.date).reduce((sum, e) => sum + safe2(e.productiveSeconds) / 3600, 0)) }));
+  const remainingProductiveHours = forecast.reduce((sum, d) => sum + d.hours, 0);
+  const monthlyGoal = safe2(settings.monthlyRevenueGoal);
+  const realizedNetRevenue = round5((data.invoices ?? []).filter((i) => i.issueDate >= start && i.issueDate <= end && i.issueDate <= asOfDay && isRealizedInvoice(i)).reduce((sum, i) => sum + (Number.isFinite(i.taxableAmount) ? i.taxableAmount : 0), 0) + historicalRevenues(data).filter((row) => row.date >= start && row.date <= end && row.date <= asOfDay).reduce((sum, row) => sum + row.amount, 0));
+  const residualRevenue = Math.max(0, monthlyGoal - realizedNetRevenue);
+  const targetHourlyRate = monthlyGoal <= 0 ? null : residualRevenue === 0 ? 0 : remainingProductiveHours > 0 ? ceil(residualRevenue / remainingProductiveHours) : null;
+  let allocatedCents = 0, cumulativeHours = 0;
+  const dailyGoals = forecast.map((d) => {
+    cumulativeHours += d.hours;
+    const cumulativeCents = remainingProductiveHours > 0 ? Math.round(residualRevenue * 100 * cumulativeHours / remainingProductiveHours) : 0;
+    const revenueGoal = targetHourlyRate === null ? null : (cumulativeCents - allocatedCents) / 100;
+    allocatedCents = cumulativeCents;
+    return { date: d.date, productiveHours: round5(d.hours), revenueGoal };
+  });
+  const warnings = [];
+  if (!state.dailyWork) warnings.push("Ore giornaliere dal server non ancora disponibili.");
+  if (productiveHours <= 0) warnings.push("Nessuna ora produttiva registrata nel mese: costo orario consuntivo non disponibile.");
+  if (monthlyFixedCosts <= 0) warnings.push("Configura i costi mensili aziendali per il costo orario consuntivo.");
+  if (missingLaborCost) warnings.push("Manca il costo del personale per alcune ore registrate.");
+  if (observationStart && observedDays < 5) warnings.push("Costo orario provvisorio: meno di cinque giorni di registrazioni. I costi precedenti all\u2019inizio delle registrazioni sono esclusi.");
+  if (!measured) warnings.push("Capacit\xE0 residua stimata con l\u2019efficienza configurata: storico produttivo insufficiente.");
+  if (observationStart && observationStart > start) warnings.push("Verifica che fatture e ricavi storici coprano tutto il fatturato del mese.");
+  if (monthlyGoal <= 0) warnings.push("Imposta l\u2019obiettivo di fatturato mensile.");
+  if (monthlyGoal > 0 && monthlyFixedCosts > monthlyGoal) warnings.push("L\u2019obiettivo mensile \xE8 inferiore ai costi mensili configurati.");
+  if (remainingProductiveHours <= 0 && residualRevenue > 0) warnings.push("Nessuna capacit\xE0 produttiva residua nel mese: obiettivo da ripianificare.");
+  const margin = serverMarginSnapshot(data, state);
+  return {
+    ...margin ? { margin } : {},
+    monthKey,
+    plannedFor,
+    asOf: state.serverNow,
+    monthlyGoal,
+    realizedNetRevenue,
+    residualRevenue: round5(residualRevenue),
+    observationStart,
+    observationDays: round5(observedDays),
+    productiveHours: round5(productiveHours),
+    paidHours: round5(paidHours),
+    accruedOperatingCosts: round5(accruedCosts),
+    payrollInMonthlyCosts,
+    realHourlyCost: productiveHours > 0 && monthlyFixedCosts > 0 && !missingLaborCost ? round5(accruedCosts / productiveHours) : null,
+    targetHourlyRate,
+    remainingProductiveHours: round5(remainingProductiveHours),
+    utilizationPercent: round5(utilization * 100),
+    capacitySource: measured ? "observed" : "configured",
+    dailyGoal: targetHourlyRate === null ? null : dailyGoals.find((d) => d.date === plannedFor)?.revenueGoal ?? 0,
+    dailyGoals,
+    warnings
+  };
 }
 
 // frontend/src/services/productionPlanningState.ts
