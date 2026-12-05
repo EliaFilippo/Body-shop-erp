@@ -30,6 +30,13 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
   const row = monthlyLedgerRow?.monthKey === today.slice(0, 7) ? monthlyLedgerRow : undefined
   const presentation = useMemo(() => row ? currentMonthlyMarginPresentation(data, row, today, vehicleWork, { day, week }) : null, [data, row, today, vehicleWork, day, week])
   const periods = presentation?.periods ?? legacyPeriods
+  const liveMonth = legacyPeriods[2]
+  // Production may be visible before the overhead budget is entered. Never
+  // present a partial, unverified or stale production snapshot as confirmed.
+  const productionVerified = row?.marginProduced != null && liveMonth.hasMargin &&
+    !liveMonth.incomplete && !liveMonth.provisional &&
+    Math.round(row.marginProduced * 100) === Math.round(liveMonth.done * 100)
+  const productionEstimate = liveMonth.hasMargin ? liveMonth.done : null
   // Once ledger mode is supplied, never fall back to a base-only tariff or
   // residual during a missing/stale month or incomplete historical coverage.
   const ledgerUnavailable = monthlyLedgerRow !== undefined && !presentation?.periods
@@ -42,7 +49,8 @@ export function GoalProgressPanel({ data, vehicleWork, monthlyLedgerRow }: { dat
     {monthlyLedgerRow !== undefined && <div className="planner-detail-summary-grid economic-grid" aria-label="Composizione obiettivo mensile">
       <div><span>Obiettivo base del mese</span><strong>{row?.baseGoal != null ? money.format(row.baseGoal) : 'Da verificare'}</strong></div>
       <div><span>Riporto mesi precedenti</span><strong>{row?.carryIn != null ? money.format(row.carryIn) : 'Da verificare'}</strong></div>
-      <div><span>Margine prodotto nel mese</span><strong>{legacyPeriods[2]?.hasMargin ? money.format(legacyPeriods[2].done) : 'Da verificare'}</strong></div>
+      <div><span>Margine prodotto nel mese</span><strong>{productionEstimate !== null ? money.format(productionEstimate) : 'Da verificare'}</strong>
+        {productionEstimate !== null && !productionVerified && <small>Stima parziale o non verificata</small>}</div>
       <div><span>Residuo mensile complessivo</span><strong>{!ledgerUnavailable && row?.remaining != null ? money.format(row.remaining) : 'Da verificare'}</strong></div>
     </div>}
     {ledgerUnavailable && <p role="status">Obiettivo con riporto non ancora verificabile: il residuo e la tariffa non sono calcolabili.</p>}

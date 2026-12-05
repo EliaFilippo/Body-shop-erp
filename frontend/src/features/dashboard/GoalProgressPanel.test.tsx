@@ -86,3 +86,26 @@ it('shows recovery allocated to today and this week even if their rolling target
   expect(screen.queryByRole('progressbar', { name: 'Avanzamento oggi' })).toBeNull()
   expect(screen.queryByRole('progressbar', { name: 'Avanzamento settimana' })).toBeNull()
 })
+
+it('distingue il margine visibile da quello verificato quando manca la copertura della produzione', () => {
+  const row = monthlyMarginLedger([{ monthKey: currentMonth(), baseGoal: 100, marginProduced: null, incomplete: true }])[0]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  const production = screen.getByText('Margine prodotto nel mese').parentElement
+  expect(production?.textContent).toContain('30,00')
+  expect(production?.textContent).toContain('Stima parziale o non verificata')
+  expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('Da verificare')
+})
+
+it('non considera verificata la produzione di uno snapshot non aggiornato', () => {
+  const row = monthlyMarginLedger([{ monthKey: currentMonth(), baseGoal: 100, marginProduced: 20 }])[0]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByText('Margine prodotto nel mese').parentElement?.textContent).toContain('Stima parziale o non verificata')
+  expect(screen.getByText('Residuo mensile complessivo').parentElement?.textContent).toContain('Da verificare')
+})
+
+it('indica il margine disponibile senza avviso quando coincide con i dati completi', () => {
+  const row = monthlyMarginLedger([{ monthKey: currentMonth(), baseGoal: 100, marginProduced: 30 }])[0]
+  render(<GoalProgressPanel data={emptyData} monthlyLedgerRow={row} />)
+  expect(screen.getByText('Margine prodotto nel mese').parentElement?.textContent).toContain('30,00')
+  expect(screen.queryByText('Stima parziale o non verificata')).toBeNull()
+})
