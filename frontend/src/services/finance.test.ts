@@ -343,6 +343,36 @@ describe('cumulative invoice safeguards (#255)', () => {
     return createInvoice(base, { ...request, vehicleIds: ['1'] })
   }
 
+  const deliveryPaymentFixture = () => {
+    const data = makeData()
+    data.vehicles.push({ ...vehicle('2', 'c1'), requestedDeliveryDate: '2026-03-15' })
+    data.estimates = data.vehicles.map(car => ({
+      id: 'estimate-' + car.id, number: car.id, date: '2026-03-01',
+      customerId: car.customerId, vehicleId: car.id, plate: car.plate,
+      companyName: 'Cliente', contactName: '', notes: '', status: 'Approvato',
+      lines: [], taxableAmount: 1000, vatAmount: 220, total: 1220,
+      history: [], createdAt: car.createdAt, updatedAt: car.createdAt,
+      paymentTerms: { method: 'Bonifico', days: 0, endOfMonth: false, expectedInvoiceDate: '', atDelivery: true },
+    }))
+    return data
+  }
+
+  it('rejects a single cumulative invoice for delivery payments with distinct due dates', () => {
+    const data = deliveryPaymentFixture()
+    const before = JSON.stringify(data)
+    expect(() => createInvoice(data, { ...request, vehicleIds: ['1', '2'] })).toThrow('scadenze di pagamento diverse')
+    expect(JSON.stringify(data)).toBe(before)
+  })
+
+  it('allows delivery payments on the same due date to share a cumulative invoice', () => {
+    const data = deliveryPaymentFixture()
+    data.vehicles[1].requestedDeliveryDate = data.vehicles[0].requestedDeliveryDate
+    const next = createInvoice(data, { ...request, vehicleIds: ['1', '2'] })
+    expect(next.invoices).toHaveLength(1)
+    expect(next.invoices[0]).toMatchObject({ dueDate: '2026-03-10', total: 2440 })
+    expect(next.invoices[0].lines).toHaveLength(2)
+  })
+
   it('rejects unknown and repeated vehicle ids rather than silently invoicing a subset', () => {
     const data = fixture()
     expect(() => createInvoice(data, { ...request, vehicleIds: ['2', 'unknown'] })).toThrow('Selezione vetture')
