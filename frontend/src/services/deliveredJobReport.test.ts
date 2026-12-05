@@ -158,4 +158,22 @@ describe('closed labor integrity (#260)', () => {
   expect(result).toMatchObject({ laborCents: null, laborComplete: false, marginCents: null, operatorLabor: [{ id: 'unmatched:tablet:former', name: 'A', seconds: 3600, costCents: null }] })
   expect(closedJobMargin(job, [{ ...internal(25), id: 'former', name: 'Renamed' }, internal(30)]).laborCents).toBe(2500)
  })
+ it('keeps a retired phase with inconsistent closed history visible instead of assuming zero cost', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const broken = { ...tabletWork('a', 'A', 0), workedMinutes: -1 }
+  const removed = { ...tabletWork('a', 'A', 0), endedAt: undefined, activityStatus: 'Rimosso' as const }
+  job.phases = [paidPhase(3600), phase('retired-broken', { notRequired: true, operatorAssignments: [broken] }), phase('retired-unused', { notRequired: true, operatorAssignments: [removed] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborCents: null, availableLaborCents: 3000, phasesWithoutTime: ['retired-broken'] })
+ })
+ it('does not certify signed time while an independent office record has an invalid duration or missing closure', () => {
+  const job = makeReportJob()
+  const office = { ...tabletWork('b', 'B', 0), id: 'office-b' }
+  for (const broken of [{ ...office, workedMinutes: -1 }, { ...office, endedAt: undefined }]) {
+   job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [broken] })]
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 1, workedSeconds: 3600 })
+   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null })
+  }
+ })
 })
