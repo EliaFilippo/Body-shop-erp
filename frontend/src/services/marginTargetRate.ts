@@ -8,7 +8,7 @@ import { operatorHourlyCost } from './closedJobMargin'
 const romeDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' })
 const round = (amount: number) => Math.round(amount * 100) / 100
 
-export function marginTargetRate(data: ErpData, monthKey: string, today = romeDate.format(new Date()), monthProgress?: Pick<ReturnType<typeof calculateGoalProgress>[number], 'done' | 'incomplete'>, vehicleWork?: readonly VehicleWork[]) {
+export function marginTargetRate(data: ErpData, monthKey: string, today = romeDate.format(new Date()), monthProgress?: Pick<ReturnType<typeof calculateGoalProgress>[number], 'done' | 'incomplete'> & Partial<Pick<ReturnType<typeof calculateGoalProgress>[number], 'provisional'>>, vehicleWork?: readonly VehicleWork[]) {
   const settings = data.plannerSettings
   const monthGoal = Math.max(0, settings.monthlyMarginGoal ?? 0)
   if (monthKey !== today.slice(0, 7)) return null
@@ -50,6 +50,8 @@ export function marginTargetRate(data: ErpData, monthKey: string, today = romeDa
     ? Math.ceil((hourlyCost + remainingMargin / hours) / (1 - materialsPercent / 100) * 100) / 100 : null
   return {
     monthGoal, remainingMargin, hours, marginHourlyRate: hours > 0 ? Math.ceil(remainingMargin / hours * 100) / 100 : null, hourlyRate, hourlyCost, materialsPercent, ratesComplete,
-    partial: progress.incomplete,
+    // Open work or estimated direct costs are not a confirmed margin, even
+    // when every currently required value is available.
+    partial: progress.incomplete || progress.provisional === true,
   }
 }
