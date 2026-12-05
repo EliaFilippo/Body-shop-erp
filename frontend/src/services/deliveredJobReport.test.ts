@@ -272,3 +272,36 @@ describe('duplicate office assignment IDs (#260)', () => {
   expect(JSON.stringify(job)).toBe(before)
  })
 })
+
+describe('overlapping office records with distinct IDs (#260)', () => {
+ it('does not certify or charge two disputed records for the same operator', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 60), id: 'office-first' }
+  const colleague = { ...first, id: 'office-colleague', operatorName: 'B', workedMinutes: 30 }
+  for (const second of [
+   { ...first, id: 'office-second' },
+   { ...first, id: 'office-second', operatorName: ' a ', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T11:00:00Z' },
+  ]) {
+   job.phases = [phase('a', { operatorAssignments: [first, second, colleague] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+   expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 2000,
+   })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('preserves consecutive work and simultaneous work by distinct operators', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 60), id: 'office-first', endedAt: '2026-10-26T09:00:00Z' }
+  const second = { ...first, id: 'office-second', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T10:00:00Z' }
+  const colleague = { ...first, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('a', { operatorAssignments: [first, second, colleague] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 10800, missing: 0 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: true, laborCents: 10000, marginCents: 40000,
+  })
+ })
+})
