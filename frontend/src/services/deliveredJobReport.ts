@@ -30,14 +30,26 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const tabletTotal=signed?Math.max(signedSeconds,tabletSeconds):tabletSeconds
  // Without attribution for the signed time an office entry could represent those same minutes.
  const attributed=Math.abs(tabletTotal-tabletSeconds)<=0.5
- const independentOffice=assignments.filter(a=>!a.id.startsWith('tablet:')&&!tablet.some(b=>
-  a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()&&assignmentOverlaps(a,b),
- ))
+ const officeAssignments=assignments.filter(a=>!a.id.startsWith('tablet:'))
+ const sameName=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
+  a.operatorName.trim().toLowerCase()===b.operatorName.trim().toLowerCase()
+ const overlapsTablet=(a: JobPhase['operatorAssignments'][number])=>tablet.filter(b=>sameName(a,b)&&assignmentOverlaps(a,b))
+ // An exact closed mirror can be excluded. Partial overlaps, ambiguous identities
+ // or unfinished records must not silently disappear from the historical totals.
+ const exactMirror=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
+  !!a.endedAt&&!!b.endedAt&&valid(a.workedMinutes)&&valid(b.workedMinutes)&&
+  a.workedMinutes===b.workedMinutes&&Date.parse(a.startedAt)===Date.parse(b.startedAt)&&
+  Date.parse(a.endedAt)===Date.parse(b.endedAt)
+ const ambiguousOffice=officeAssignments.some(a=>{
+  const overlaps=overlapsTablet(a)
+  return overlaps.length>0&&(overlaps.length!==1||!exactMirror(a,overlaps[0]))
+ })
+ const independentOffice=officeAssignments.filter(a=>overlapsTablet(a).length===0)
  const office=attributed?independentOffice:[]
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment)
+ const allClosed=closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
  return {closed,workedSeconds,manual:office.length>0,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
