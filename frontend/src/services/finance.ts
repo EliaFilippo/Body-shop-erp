@@ -26,6 +26,8 @@ const id = () => crypto.randomUUID()
 const now = () => new Date().toISOString()
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
 const todayKey = () => new Date().toISOString().slice(0, 10)
+const isInvoiceDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
 
 const romeDate = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Europe/Rome'})
 
@@ -412,6 +414,7 @@ export function createInvoice(
   const customer = data.customers.find((item) => item.id === input.customerId)
   if (!customer) throw new Error('Cliente non trovato.')
   if (!input.number.trim()) throw new Error('Il numero fattura è obbligatorio.')
+  if (!isInvoiceDate(input.issueDate)) throw new Error('Controlla la data della fattura.')
   const matchingInvoices = data.invoices.filter(item => item.number.trim().toLowerCase() === input.number.trim().toLowerCase())
   if (matchingInvoices.length > 1) throw new Error('Numero fattura ambiguo: verifica i documenti esistenti.')
   const existing = matchingInvoices[0]
@@ -436,7 +439,8 @@ export function createInvoice(
   if (vehicles.some((item) => item.invoiceId || item.billingStatus === 'Fatturata' || data.invoices.some(invoice => invoice.status !== 'Stornata' && (invoice.vehicleId === item.id || invoice.lines.some(line => line.vehicleId === item.id))))) throw new Error('Una o più vetture risultano già fatturate.')
   if (vehicles.some((item) => !vehicleReadyForInvoice(data, item))) throw new Error('Puoi fatturare le vetture consegnate o con tutte le lavorazioni completate.')
 
-  const vatRate = Number.isFinite(input.vatRate) ? Number(input.vatRate) : data.financeSettings.defaultVatRate
+  const vatRate = input.vatRate ?? data.financeSettings.defaultVatRate
+  if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) throw new Error('Controlla l’aliquota IVA della fattura.')
   if (existing && (!existing.lines.length || existing.lines.some(line => line.vatRate !== vatRate) ||
     roundMoney(existing.lines.reduce((sum, line) => sum + line.taxableAmount, 0)) !== existing.taxableAmount ||
     roundMoney(existing.lines.reduce((sum, line) => sum + line.vatAmount, 0)) !== existing.vatAmount ||
@@ -464,6 +468,7 @@ export function createInvoice(
     return (terms?.expectedCollectionDate || (terms?.atDelivery ? expectedPaymentDate(terms, vehicle.deliveryDate || vehicle.requestedDeliveryDate) : ''))
       || calculateDueDate(issueDate, terms?.days ?? customer.paymentDays ?? data.financeSettings.defaultPaymentDays, terms?.endOfMonth ?? customer.endOfMonth)
   })
+  if (dueDates.some(date => !isInvoiceDate(date))) throw new Error('Controlla la scadenza di pagamento della fattura.')
   const dueDate = dueDates[0]
   if (dueDates.some(date => date !== dueDate)) throw new Error('Le vetture hanno scadenze di pagamento diverse: emetti fatture separate.')
   const timestamp = now()
