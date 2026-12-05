@@ -12,5 +12,6 @@ it('shows the recorded contribution once, without allocating general expenses al
  expect(screen.getAllByText(/207,00/)).toHaveLength(2)
  expect(screen.queryByText('Quota spese generali')).not.toBeInTheDocument()
  expect(screen.getByText(/Le spese generali sono già comprese nell’obiettivo mensile/)).toBeVisible()
- expect(screen.getByText('Manodopera effettiva').nextElementSibling).toHaveTextContent('20,00')
+ expect(screen.getByText('Manodopera a tariffa attuale (stima)').nextElementSibling).toHaveTextContent('20,00')
+ expect(screen.getByText(/Il costo storico della manodopera resta da verificare/)).toBeVisible()
 })
