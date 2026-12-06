@@ -1,7 +1,7 @@
 import { finalizedJobCosts } from '../../services/finalizedJobCosts'
 import { useMemo, useState } from 'react'
 import { DeliveryMarginSummary } from '../workflow/DeliveryMarginSummary'
-import { closedJobMargin } from '../../services/closedJobMargin'
+import { closedJobMargin, jobOtherDirectCost } from '../../services/closedJobMargin'
 import { reportDuration } from '../../services/deliveredJobReport'
 import { closedPlanningWork } from '../../services/closedPlanningWork'
 import { isVehicleDeliveredStatus } from '../../services/vehicleStatuses'
@@ -81,7 +81,11 @@ function ClosedJobMargins({ data, monthKey, marginHourlyRate }: { data: ErpData;
       const deliveryDate = deliveredAt && Number.isFinite(Date.parse(deliveredAt)) ? romeDate.format(new Date(deliveredAt)) : undefined
       const costs = closure.costs
       const result = closedJobMargin(job, plannerSettings.operators, costs?.materials, costs?.parts, closure.finalized)
-      const contribution = vehicle ? vehicleOperatingProfit(vehicle,job,jobs??[],plannerSettings).contributionCents : result.marginCents
+      const other = jobOtherDirectCost(job, costs?.other, closure.finalized)
+      // The job can survive the vehicle record in historical archives. Unknown
+      // direct costs must still block the contribution, as in delivery detail.
+      const contribution = vehicle ? vehicleOperatingProfit(vehicle,job,jobs??[],plannerSettings).contributionCents
+        : result.marginCents === null || other.cents === null ? null : result.marginCents - other.cents
       return [{ job, deliveredAt, deliveryDate, ...result, marginCents: contribution,
         hourlyRevenue: contribution !== null && result.workedSeconds > 0 ? contribution / 100 / (result.workedSeconds / 3600) : null }]
     }).sort((a, b) => (b.deliveredAt ?? b.job.updatedAt).localeCompare(a.deliveredAt ?? a.job.updatedAt))
