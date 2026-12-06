@@ -83,6 +83,8 @@ export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], re
   const operatorLabor = [...workers.values()].map(({ id, name, seconds, rate }) => ({
     id, name, seconds, costCents: rate === null ? null : cents(seconds / 3600 * rate),
   }))
+  // The configured operator rate is current, not a dated historical cost record.
+  const laborRateEstimated = operatorLabor.some(worker => worker.seconds > 0 && worker.costCents !== null)
   const availableLaborCents = operatorLabor.reduce((sum, worker) => sum + (worker.costCents ?? 0), 0)
   const laborCents = laborComplete ? availableLaborCents : null
   const materialCost = materials.actualMaterials ?? recordedMaterials
@@ -96,7 +98,7 @@ export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], re
   const availableMarginCents = revenueCents === null ? null
     : revenueCents - (materialCents ?? 0) - availablePartsCents - availableLaborCents
 
-  return { complete, workedSeconds, revenueCents, hourlyRevenue, marginCents, laborComplete, operatorLabor,
+  return { complete, workedSeconds, revenueCents, hourlyRevenue, marginCents, laborComplete, laborRateEstimated, operatorLabor,
     materialsToConfirm, materialCents, laborCents, partsCents, partsEstimated, phasesWithoutTime: [...phasesWithoutTime],
     availableMarginCents, availableLaborCents, availablePartsCents }
 }
