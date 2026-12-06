@@ -6,6 +6,10 @@
 - `production_live_jobs.operator_rates` is a preparation snapshot; an equality with the segment rate today is a useful consistency check, not independent historical cost evidence.
 - `closedJobMargin` can estimate a direct labour amount using current operator settings where attribution and time are known. Until a dated cost source is available, retain the provisional flag and never replace missing rates or time by zero. A signed phase's aggregated tablet seconds must not be added again to the underlying segments.
 
+### Owner decision — 2026-12-06
+
+Use the operator's configured direct hourly cost (external-extra cost where applicable) when dated historical costs are absent. The resulting labour and margin remain explicitly estimated; this does not block release, and no external payroll statement is required. Do not invent rates, substitute the all-in timer rate, overwrite past records, or silently price unattributed time. The existing closedJobMargin, delivery summary, planner vehicle margins and monthly ledger implement this fallback. Read-only audit on 2026-12-06: 5 configured operators, all 5 with positive direct costs, and all 5 distinct operator identities in closed segments match exactly one configured positive-cost operator in their company. This verifies availability, not historical accuracy or completeness of all archived work. The separate real backup/isolated restore gate remains mandatory.
+
 ### Repeatable read-only database audit (aggregate counts only)
 
 Run on the source with a read-only role/transaction. No row identifiers, names, plates, salaries or actual costs are exported. Do not join across tenants. Non-positive/non-finite rates, invalid intervals, missing or ambiguous rate mappings, overlaps and mismatched time coverage require separate investigation; none justifies rewriting history.
