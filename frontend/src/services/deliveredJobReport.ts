@@ -76,10 +76,11 @@ export function deliveredPhaseTime(phase: JobPhase) {
   !!a.endedAt&&!!b.endedAt&&valid(a.workedMinutes)&&valid(b.workedMinutes)&&
   a.workedMinutes===b.workedMinutes&&Date.parse(a.startedAt)===Date.parse(b.startedAt)&&
   Date.parse(a.endedAt)===Date.parse(b.endedAt)
- const ambiguousOffice=officeAssignments.some(a=>{
+ const ambiguousOfficeRows=officeAssignments.filter(a=>{
   const overlaps=overlapsTablet(a)
   return overlaps.length>0&&(overlaps.length!==1||!exactMirror(a,overlaps[0]))
  })
+ const ambiguousOffice=ambiguousOfficeRows.length>0
  const independentOffice=officeAssignments.filter(a=>overlapsTablet(a).length===0)
  // Different office IDs do not prove independent person-time. Two records
  // for the same normalized name that overlap may be duplicated or disputed.
@@ -88,14 +89,14 @@ export function deliveredPhaseTime(phase: JobPhase) {
  // operators and touching (non-overlapping) intervals remain valid.
  const disputedOfficeIds=new Set<string>()
  // A conflicting copy cannot establish independent time for another
- // overlapping office record. Also reject malformed closed intervals rather
+ // overlapping office record, including a partial tablet mirror. Also reject malformed closed intervals rather
  // than treating a duration alone as verified person-time.
  for(const row of independentOffice){
   const start=Date.parse(row.startedAt)
   const end=row.endedAt?Date.parse(row.endedAt):Infinity
   if(!Number.isFinite(start)||(row.endedAt&&(!Number.isFinite(end)||end<start||
     (end===start&&row.workedMinutes>0)))||
-    disputedOfficeRows.some(other=>sameName(row,other)&&assignmentOverlaps(row,other))){
+    [...disputedOfficeRows,...ambiguousOfficeRows].some(other=>sameName(row,other)&&assignmentOverlaps(row,other))){
    disputedOfficeIds.add(row.id)
   }
  }
