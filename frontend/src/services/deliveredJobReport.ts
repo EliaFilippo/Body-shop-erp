@@ -58,11 +58,13 @@ export function deliveredPhaseTime(phase: JobPhase) {
   byOfficeId.set(row.id,group)
  }
  let conflictingOffice=false
+ const disputedOfficeRows: typeof officeRows=[]
  const officeAssignments=[...byOfficeId.values()].flatMap(group=>{
   const first=group[0]
   if(group.every(row=>row.operatorName===first.operatorName&&row.startedAt===first.startedAt&&
    row.endedAt===first.endedAt&&row.workedMinutes===first.workedMinutes&&row.activityStatus===first.activityStatus)) return [first]
   conflictingOffice=true
+  disputedOfficeRows.push(...group)
   return []
  })
  const sameName=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
@@ -85,6 +87,18 @@ export function deliveredPhaseTime(phase: JobPhase) {
  // establishes which minutes belong to each record. Concurrent different
  // operators and touching (non-overlapping) intervals remain valid.
  const disputedOfficeIds=new Set<string>()
+ // A conflicting copy cannot establish independent time for another
+ // overlapping office record. Also reject malformed closed intervals rather
+ // than treating a duration alone as verified person-time.
+ for(const row of independentOffice){
+  const start=Date.parse(row.startedAt)
+  const end=row.endedAt?Date.parse(row.endedAt):Infinity
+  if(!Number.isFinite(start)||(row.endedAt&&(!Number.isFinite(end)||end<start||
+    (end===start&&row.workedMinutes>0)))||
+    disputedOfficeRows.some(other=>sameName(row,other)&&assignmentOverlaps(row,other))){
+   disputedOfficeIds.add(row.id)
+  }
+ }
  for(let i=0;i<independentOffice.length;i++){
   const a=independentOffice[i]
   for(let j=i+1;j<independentOffice.length;j++){

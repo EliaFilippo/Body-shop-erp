@@ -305,3 +305,36 @@ describe('overlapping office records with distinct IDs (#260)', () => {
   })
  })
 })
+
+describe('unverifiable office intervals (#260)', () => {
+ it('does not price closed office records with malformed or reversed time boundaries', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 30), id: 'office-a' }
+  const colleague = { ...office, id: 'office-b', operatorName: 'B' }
+  for (const broken of [
+   { ...office, startedAt: 'invalid' },
+   { ...office, endedAt: 'invalid' },
+   { ...office, endedAt: '2026-10-26T07:00:00Z' },
+   { ...office, endedAt: office.startedAt },
+  ]) {
+   job.phases = [phase('a', { operatorAssignments: [broken, colleague] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+   expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 2000,
+   })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('withholds independent records when conflicting office copies contaminate their time interval', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 30), id: 'office-a' }
+  const overlap = { ...office, id: 'office-overlap' }
+  const separate = { ...office, id: 'office-separate', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z' }
+  job.phases = [phase('a', { operatorAssignments: [office, { ...office, workedMinutes: 45 }, overlap, separate] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, availableLaborCents: 1500 })
+ })
+})
