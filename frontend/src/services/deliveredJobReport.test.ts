@@ -73,6 +73,22 @@ describe('closed job margin', () => {
   })
   expect(prepared.operators[0].rate).toBe(50)
  })
+ it('uses the configured direct cost for historical work by an inactive operator, without inventing a missing rate (#260)', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  job.phases = [paidPhase(3600)]
+  const before = JSON.stringify(job)
+  const retired = { ...internal(25), active: false }
+  expect(closedJobMargin(job, [retired], undefined, undefined, true)).toMatchObject({
+   laborComplete: true, laborCents: 2500, marginCents: 47500, laborRateEstimated: true,
+  })
+  for (const invalid of [0, -1, NaN, Infinity]) {
+   expect(closedJobMargin(job, [{ ...retired, hourlyCost: invalid }], undefined, undefined, true)).toMatchObject({
+    laborComplete: false, laborCents: null, marginCents: null,
+   })
+  }
+  expect(JSON.stringify(job)).toBe(before)
+ })
  it('values recorded seconds at the operator’s hourly cost and returns integer cents', () => {
   const job = makeReportJob()
   job.taxableAmount = 500.09
