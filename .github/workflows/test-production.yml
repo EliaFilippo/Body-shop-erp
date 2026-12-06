@@ -7,9 +7,13 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 17]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: integration-test-only
           POSTGRES_DB: production_test
@@ -121,6 +125,43 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c "do \$\$begin if (select count(*) from production_live_segments where ended_at is null)<>1 then raise exception 'Concurrent duplicate'; end if; end\$\$;"
       - name: Tablet closure, canonical cones, and preserved historical timers
         run: psql -f supabase/tests/tablet_job_closure.sql
+      - name: Margin planner claims preserve private work feed and authentication
+        run: psql -f supabase/tests/margin_planning_claim_vehicle_work.sql
+      - name: Synthetic logical archive restore and margin rollback (CI database only)
+        shell: bash
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          # Only the disposable PostgreSQL service and synthetic fixtures above.
+          # No production URL, secrets, export, external app or network worker.
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          test -n "$POSTGRES_CONTAINER"
+          docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres -Fc production_test > "$tmp/synthetic.dump"
+          test -s "$tmp/synthetic.dump"
+          docker exec "$POSTGRES_CONTAINER" createdb -U postgres erp_restore_test
+          docker exec -i "$POSTGRES_CONTAINER" pg_restore -U postgres --exit-on-error --single-transaction -d erp_restore_test < "$tmp/synthetic.dump"
+          fingerprint() {
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d "$1" -v ON_ERROR_STOP=1 -At <<'SQL'
+          SELECT 'snapshots',count(*),md5(coalesce(string_agg(to_jsonb(t)::text,'|' ORDER BY to_jsonb(t)::text),'')) FROM public.erp_snapshots t;
+          SELECT 'segments',count(*),md5(coalesce(string_agg(to_jsonb(t)::text,'|' ORDER BY to_jsonb(t)::text),'')) FROM public.production_live_segments t;
+          SELECT 'checks',count(*),md5(coalesce(string_agg(to_jsonb(t)::text,'|' ORDER BY to_jsonb(t)::text),'')) FROM public.production_phase_checks t;
+          SELECT 'rls',relname,relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid IN ('public.erp_snapshots'::regclass,'public.production_live_segments'::regclass,'public.production_phase_checks'::regclass) ORDER BY relname;
+          SELECT 'claim',md5(pg_get_functiondef('public.production_nightly_claim(uuid,text)'::regprocedure)),md5(pg_get_functiondef('public.production_completion_claim(uuid,text,bigint)'::regprocedure));
+          SELECT 'permissions',has_function_privilege('service_role','public.production_nightly_claim(uuid,text)','execute'),has_function_privilege('authenticated','public.production_nightly_claim(uuid,text)','execute'),has_function_privilege('service_role','public.production_completion_claim(uuid,text,bigint)','execute'),has_function_privilege('authenticated','public.production_completion_claim(uuid,text,bigint)','execute'),has_table_privilege('authenticated','public.production_live_segments','UPDATE');
+          SQL
+          }
+          fingerprint production_test > "$tmp/source"
+          fingerprint erp_restore_test > "$tmp/restored"
+          diff -u "$tmp/source" "$tmp/restored"
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d erp_restore_test -v ON_ERROR_STOP=1 < supabase/rollback/20261205210000_margin_planning_claim_vehicle_work.sql
+          docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d erp_restore_test -v ON_ERROR_STOP=1 < supabase/migrations/20261205210000_margin_planning_claim_vehicle_work.sql
+          fingerprint erp_restore_test > "$tmp/reinstalled"
+          diff -u "$tmp/source" "$tmp/reinstalled"
+          # The source fixture must remain unchanged.
+          fingerprint production_test > "$tmp/source-after"
+          diff -u "$tmp/source" "$tmp/source-after"
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -141,5 +182,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Type-check Edge Functions with pinned Deno
-        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts
+      - run: npm ci
+        working-directory: frontend
+      - name: Rebuild both planner bundles from shared sources
+        run: |
+          node scripts/build-nightly-planner.mjs
+          node scripts/build-completion-planner.mjs
+      - name: Verify checked-in planner bundles match their sources
+        run: git diff --exit-code -- supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
+      - name: Type-check rebuilt Edge Functions with pinned Deno
+        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
+      - name: Preserve generated planner bundles for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-bundles
+          path: |
+            supabase/functions/nightly-planner/index.ts
+            supabase/functions/completion-planner/index.ts
+          retention-days: 7
+          if-no-files-found: error

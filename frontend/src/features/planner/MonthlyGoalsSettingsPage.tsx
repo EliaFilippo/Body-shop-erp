@@ -1,12 +1,14 @@
 import type { VehicleWork } from '../../services/productionPlanningState'
 import { MonthlyPayrollActuals } from './MonthlyPayrollActuals'
+import { MonthlyMarginCarrySettingsPanel } from './MonthlyMarginCarrySettingsPanel'
+import { snapshotCurrentMarginBudget } from '../../services/configuredMonthlyMarginLedger'
 import { useMemo, useState } from 'react'
 import { MoneyInput } from '../../components/MoneyInput'
 import { calculateEconomicGoalSnapshot } from '../../services/economic'
 import type { ErpData, MonthlyGoalRecord, PlannerSettings } from '../../types'
 
 const euro = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value)
-const monthKey = () => new Date().toISOString().slice(0, 7)
+const monthKey = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit' }).format(new Date())
 type GoalMode = 'automatic' | 'custom'
 const monthSelectorOptions = (history: MonthlyGoalRecord[]) => {
   const months = new Set<string>([monthKey(), ...history.map((entry) => entry.monthKey)])
@@ -36,15 +38,20 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
   const openMonth = (month: string) => {
     setSelectedMonth(month)
     const record = history.find((entry) => entry.monthKey === month)
+    const live = normalizeDraft(data.plannerSettings)
     setDraft((current) => ({
-      ...normalizeDraft(current),
-      monthlyRevenueGoalMode: record?.goalMode ?? current.monthlyRevenueGoalMode ?? 'automatic',
-      monthlyRevenueGoalSuggested: record?.suggestedRevenueGoal ?? current.monthlyRevenueGoalSuggested ?? current.monthlyRevenueGoal,
-      monthlyRevenueGoalManual: record?.customRevenueGoal ?? current.monthlyRevenueGoalManual ?? null,
-      monthlyRevenueGoal: record?.appliedRevenueGoal ?? current.monthlyRevenueGoal,
-      ownerWithdrawalAmount: record?.ownerWithdrawalAmount ?? current.ownerWithdrawalAmount ?? 3000,
-      ownerWithdrawalPlannedDate: record?.ownerWithdrawalPlannedDate ?? current.ownerWithdrawalPlannedDate,
-      monthlyMarginGoal: record?.marginGoal ?? current.monthlyMarginGoal,
+      ...live,
+      monthlyGoalHistory: current.monthlyGoalHistory,
+      monthlyMarginCarry: current.monthlyMarginCarry,
+      ...(month === monthKey() ? {} : {
+        monthlyRevenueGoalMode: record?.goalMode ?? live.monthlyRevenueGoalMode ?? 'automatic',
+        monthlyRevenueGoalSuggested: record?.suggestedRevenueGoal ?? record?.revenueGoal ?? live.monthlyRevenueGoalSuggested,
+        monthlyRevenueGoalManual: record?.customRevenueGoal ?? null,
+        monthlyRevenueGoal: record?.appliedRevenueGoal ?? record?.revenueGoal ?? live.monthlyRevenueGoal,
+        ownerWithdrawalAmount: record?.ownerWithdrawalAmount ?? live.ownerWithdrawalAmount,
+        ownerWithdrawalPlannedDate: record?.ownerWithdrawalPlannedDate ?? live.ownerWithdrawalPlannedDate,
+        monthlyMarginGoal: record?.marginGoal ?? null,
+      }),
     }))
   }
 
@@ -87,7 +94,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         safetyBuffer: snapshot.safetyBuffer,
         ownerWithdrawalAmount: snapshot.ownerWithdrawalAmount,
         ownerWithdrawalPlannedDate: snapshot.ownerWithdrawalPlannedDate,
-        marginGoal: draft.monthlyMarginGoal ?? 0,
+        marginGoal: draft.monthlyMarginGoal ?? null,
         marginActual: round(snapshot.revenueRealized - snapshot.totalCosts),
         residualNeed: snapshot.residualNeed,
         realCosts: snapshot.realCosts,
@@ -99,7 +106,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         updatedAt: new Date().toISOString(),
       },
       ...history.filter((entry) => entry.monthKey !== selectedMonth),
-    ].slice(0, 12)
+    ].sort((a, b) => b.monthKey.localeCompare(a.monthKey))
 
     const nextDraft = {
       ...normalizeDraft(draft),
@@ -114,8 +121,15 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
       monthlyGoalHistory: nextHistory,
     }
 
-    onSave(nextDraft)
-    setDraft((current) => ({ ...current, ...nextDraft, monthlyGoalHistory: nextHistory }))
+    // Editing a historical budget must not replace the live month or unrelated
+    // settings with the old month's draft. Keep all records for carry recomputation.
+    const persisted = snapshotCurrentMarginBudget(selectedMonth === monthKey() ? nextDraft : {
+      ...data.plannerSettings,
+      monthlyMarginCarry: draft.monthlyMarginCarry,
+      monthlyGoalHistory: nextHistory,
+    })
+    onSave(persisted)
+    setDraft((current) => ({ ...current, ...nextDraft, monthlyMarginCarry: persisted.monthlyMarginCarry, monthlyGoalHistory: nextHistory }))
     setSaved(true)
   }
 
@@ -124,6 +138,8 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
     {saved && <div className="toast success">Obiettivi mensili salvati e storicizzati.</div>}
 
     <MonthlyPayrollActuals data={data} vehicleWork={vehicleWork} onSave={onSave} />
+    <MonthlyMarginCarrySettingsPanel config={draft.monthlyMarginCarry} currentMonth={monthKey()}
+      onChange={config => { setDraft(current => ({ ...current, monthlyMarginCarry: config })); setSaved(false) }} />
     <section className="panel form-grid planner-config">
       <label>Mese di riferimento<select value={selectedMonth} onChange={(event) => openMonth(event.target.value)}>{options.map((month) => <option value={month} key={month}>{month}</option>)}</select></label>
       <label>Modalità obiettivo<div className="segmented"><button className={draft.monthlyRevenueGoalMode !== 'custom' ? 'active' : ''} onClick={() => updateMode('automatic')} type="button">Automatico</button><button className={draft.monthlyRevenueGoalMode === 'custom' ? 'active' : ''} onClick={() => updateMode('custom')} type="button">Personalizzato</button></div></label>
@@ -174,7 +190,7 @@ export function MonthlyGoalsSettingsPage({ data, onSave, vehicleWork }: { data: 
         <table>
           <thead><tr><th>Mese</th><th>Modalità</th><th>Base</th><th>Prelievo</th><th>Totale</th><th>Realizzato</th><th>Residuo</th><th>Aggiornato</th></tr></thead>
           <tbody>
-            {history.map((entry) => <tr key={entry.id}><td>{entry.monthKey}</td><td>{goalModeLabel(entry.goalMode ?? 'automatic')}</td><td>{euro(entry.baseNeed ?? entry.plannedCosts ?? 0)}</td><td>{euro(entry.ownerWithdrawalAmount ?? 0)}</td><td>{euro(entry.appliedRevenueGoal ?? entry.revenueGoal)}</td><td>{euro(entry.revenueActual)}</td><td>{euro(entry.residualNeed ?? Math.max(0, (entry.appliedRevenueGoal ?? entry.revenueGoal) - entry.revenueActual))}</td><td>{new Date(entry.updatedAt).toLocaleDateString('it-IT')}</td></tr>)}
+            {[...history].sort((a, b) => b.monthKey.localeCompare(a.monthKey)).slice(0, 12).map((entry) => <tr key={entry.id}><td>{entry.monthKey}</td><td>{goalModeLabel(entry.goalMode ?? 'automatic')}</td><td>{euro(entry.baseNeed ?? entry.plannedCosts ?? 0)}</td><td>{euro(entry.ownerWithdrawalAmount ?? 0)}</td><td>{euro(entry.appliedRevenueGoal ?? entry.revenueGoal)}</td><td>{euro(entry.revenueActual)}</td><td>{euro(entry.residualNeed ?? Math.max(0, (entry.appliedRevenueGoal ?? entry.revenueGoal) - entry.revenueActual))}</td><td>{new Date(entry.updatedAt).toLocaleDateString('it-IT')}</td></tr>)}
             {!history.length && <tr><td colSpan={8}><div className="empty-small">Nessuno storico disponibile.</div></td></tr>}
           </tbody>
         </table>

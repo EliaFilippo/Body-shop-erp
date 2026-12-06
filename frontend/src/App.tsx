@@ -1,6 +1,6 @@
 import { StaffEfficiency } from './features/production/OperationalEfficiency'
 import type { NoticesConnection } from './features/production/PhaseNotices'
-import { marginTargetRate } from './services/marginTargetRate'
+import { effectiveMarginTargetRate, snapshotCurrentMarginBudget } from './services/configuredMonthlyMarginLedger'
 import { RibaManagementPage } from './features/finance/RibaManagementPage'
 import { VehicleScheduleDates } from './features/cones/VehicleScheduleDates'
 import { setVehicleScheduleDates } from './services/vehicleScheduleDates'
@@ -80,47 +80,7 @@ import { applyLivePhaseChecks, productionRpc, type PhaseCheckUpdate } from './se
 import { canRetryCloudSave, clearPendingCloudSave, pendingCloudSaveToken, markPendingCloudSave, createCloudSnapshot, loadCloudSnapshot, updateCloudSnapshot } from './services/cloudSync'
 import type { AcceptanceCase, AcceptanceIntakeData, CompanyClosureEntry, Customer, CustomerType, ErpData, EstimateLine, MinorDamagePreset, StandardWorkPriceListItem, UserRole, Vehicle, VehicleCostCategory, VehicleStatus, View, WeeklyWorkDaySchedule } from './types'
 
-const nav: { id: View; label: string }[] = [
-  { id: 'dashboard', label: 'Dashboard' }, { id: 'today-shop', label: 'Oggi in carrozzeria' }, { id: 'customers', label: 'Clienti' },
-  { id: 'vehicles', label: 'Storico veicoli' }, { id: 'cones', label: 'Gestione coni' },
-  { id: 'planner', label: 'Planner intelligente' },
-  { id: 'work-hours', label: 'Orari di lavoro' },
-  { id: 'price-list', label: 'Listino prezzi' }, { id: 'operator-program', label: 'Programma operatori' },
-  { id: 'acceptance', label: 'Accettazione' },
-  { id: 'pending-cases', label: 'Pratiche da confermare' },
-  { id: 'confirmed-cases', label: 'Pratiche confermate' },
-  { id: 'estimates-jobs', label: 'Preventivi / Commesse' },
-  { id: 'finance', label: 'Finance' }, {id:'riba-management',label:'Gestione RiBa'},
-]
-const settingsNav: { id: View; label: string }[] = [
-  { id: 'planner-settings', label: 'Planner e tempi' },
-  { id: 'vehicle-statuses', label: 'Stati vettura' },
-  { id: 'work-hours', label: 'Orari di lavoro' },
-  { id: 'price-list', label: 'Listino prezzi' },
-  { id: 'internal-costs', label: 'Costi e tariffe interne' },
-  { id: 'monthly-goals', label: 'Obiettivi' },
-  { id: 'users', label: 'Utenti e permessi' },
-  { id: 'database-diagnostics', label: 'Diagnostica database' },
-]
-const titleOverrides: Partial<Record<View, string>> = {
-  settings: 'Impostazioni',
-  'planner-settings': 'Planner e tempi',
-  'vehicle-statuses': 'Stati vettura',
-  'internal-costs': 'Costi e tariffe interne',
-  'monthly-goals': 'Obiettivi',
-  users: 'Utenti e permessi',
-  'database-diagnostics': 'Diagnostica database',
-}
-const settingsCards: Array<{ id: View; title: string; description: string }> = [
-  { id: 'planner-settings', title: 'Planner e tempi', description: 'Lavorazioni, tempi standard, tempi tecnici e regole produttive' },
-  { id: 'vehicle-statuses', title: 'Stati vettura', description: 'Catalogo stati, colori, icone, ordine, default e attivazione' },
-  { id: 'work-hours', title: 'Orari di lavoro', description: 'Calendario aziendale, pause, chiusure e disponibilità' },
-  { id: 'price-list', title: 'Listino prezzi', description: 'Prezzi per pannello, lavorazione, estensione e variante' },
-  { id: 'internal-costs', title: 'Costi e tariffe interne', description: 'Spese mensili, capacità produttiva, tariffa oraria interna e marginalità' },
-  { id: 'monthly-goals', title: 'Obiettivi', description: 'Obiettivi produttivi ed economici' },
-  { id: 'users', title: 'Utenti e permessi', description: 'Profili titolare, ufficio e produzione con accessi separati' },
-  { id: 'database-diagnostics', title: 'Diagnostica database', description: 'Analisi integrità snapshot corrente e risoluzione duplicati guidata' },
-]
+import { nav, settingsNav, settingsCards, appViewTitle } from './services/appNavigation'
 
 const formatDate = (value: string) => new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 const money = (value: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(Number.isFinite(value) ? value : 0)
@@ -1185,7 +1145,7 @@ function App() {
       {options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
     </select>
   }
-  const title = titleOverrides[view] ?? nav.find((item) => item.id === view)?.label
+  const title = appViewTitle(view)
   const vehicleBillingActions = useMemo(() => view === 'vehicles' || view === 'cones' ? getVehicleBillingActions(data) : null, [data, view])
   const selectedInvoiceVehicle = view === 'vehicles' || view === 'cones' ? data.vehicles.find(vehicle => vehicle.id === invoiceVehicleId) : undefined
   const invoiceCustomer = selectedInvoiceVehicle && customerById(selectedInvoiceVehicle.customerId)
@@ -1405,7 +1365,7 @@ function App() {
           }
         }} />}
         {view === 'internal-costs' && <InternalCostsSettingsPage settings={data.plannerSettings} onSave={async (internalCostSettings: NonNullable<ErpData['plannerSettings']['internalCostSettings']>) => {
-          const nextData = { ...data, plannerSettings: { ...data.plannerSettings, internalCostSettings } }
+          const nextData = { ...data, plannerSettings: snapshotCurrentMarginBudget({ ...data.plannerSettings, internalCostSettings }) }
           try {
             await saveDatabase(nextData)
             setData(nextData)
@@ -3305,7 +3265,7 @@ function AcceptanceEditor({ vehicleWork, acceptance, data, customerById, onSave,
       </div>
       {quoteOpen && <div className="panel table-panel">
         <div className="panel-head"><div><span className="eyebrow">PASSAGGIO 3</span><h3>Preventivo</h3><p>Calcolo economico collegato alla pratica.</p></div></div>
-        <DamageQuoteEditor marginTarget={marginTargetRate(data,acceptance.quote.monthKey,undefined,undefined,vehicleWork)} settings={data.plannerSettings} quote={acceptance.quote} onSavePreset={onSaveDamagePreset} onChange={(quote) => {
+        <DamageQuoteEditor marginTarget={effectiveMarginTargetRate(data,acceptance.quote.monthKey,undefined,vehicleWork)} settings={data.plannerSettings} quote={acceptance.quote} onSavePreset={onSaveDamagePreset} onChange={(quote) => {
           const current = latestAcceptanceRef.current
           saveAcceptance({ ...current, quote, updatedAt: new Date().toISOString() })
         }} />

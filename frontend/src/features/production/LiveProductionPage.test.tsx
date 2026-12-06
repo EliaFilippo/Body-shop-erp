@@ -436,3 +436,44 @@ it('keeps a rejected manual start visible on the vehicle after a successful refr
   fireEvent.change(card.getByLabelText('Fase da lavorare su TEST123'), { target: { value: 'polish' } })
   expect(card.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+
+it('starts synthetic manual wash alongside a colleague despite an automatic station block, and pauses only own timer', async () => {
+  let ownStatus: 'running' | 'paused' | null = null
+  mocked.rpc.mockImplementation(async (name: string, body) => {
+    if (name === 'production_phase_notices_action') return []
+    if (name === 'production_manual_start') { ownStatus = 'running'; return null }
+    if (name === 'production_timer_action' && body.p_action === 'pause') { ownStatus = 'paused'; return null }
+    return { companyId: 'c1', role: 'production', operatorName: 'Stefania', serverNow: new Date().toISOString(),
+      manualSelection: true, members: [], program: [], jobs: [{
+        jobId: 'synthetic-wash', plate: 'SYNTHETIC', coneNumber: 12, number: 'test',
+        manualStartAllowed: true, remainingSeconds: 900, remainingPercent: 100,
+        activeCount: ownStatus === 'running' ? 2 : 1, ownStatus, ownPhaseId: ownStatus ? 'wash' : null,
+        operators: [{ name: 'Davide', status: 'running' }, ...(ownStatus ? [{ name: 'Stefania', status: ownStatus }] : [])],
+        phases: [{ id: 'wash', name: 'Lavaggio esterno', status: ownStatus ? 'In lavorazione' : 'Bloccata',
+          blockedReason: 'La postazione di lavaggio è occupata.', automaticAllowed: true, notRequired: false,
+          canComplete: false, manualWorkTracked: !!ownStatus }]
+      }] }
+  })
+  render(<LiveProductionPage />)
+  const card = within(await screen.findByRole('article'))
+  expect(card.getByLabelText('Cono 12')).toHaveTextContent('12')
+  fireEvent.change(screen.getByLabelText('Modalità scelta lavoro'), { target: { value: 'automatic' } })
+  expect(card.getByRole('button', { name: 'Start' })).toBeDisabled()
+  expect(card.getByText(/Avvio non disponibile: La postazione di lavaggio è occupata/)).toBeInTheDocument()
+  fireEvent.click(card.getByRole('button', { name: 'Mostra tutte le fasi su SYNTHETIC' }))
+  const start = card.getByRole('button', { name: 'Avvia manualmente' })
+  expect(start).toBeEnabled()
+  fireEvent.click(start)
+  await waitFor(() => expect(mocked.rpc).toHaveBeenCalledWith('production_manual_start',
+    { p_company_id: 'c1', p_job_id: 'synthetic-wash', p_phase_id: 'wash' }, expect.anything(), expect.anything()))
+  await card.findByText('Il tuo timer è attivo')
+  expect(card.getByText(/Davide: al lavoro · Stefania: al lavoro/)).toBeInTheDocument()
+  await waitFor(() => expect(card.getByRole('button', { name: 'Pausa' })).toBeEnabled())
+  fireEvent.click(card.getByRole('button', { name: 'Pausa' }))
+  await waitFor(() => expect(mocked.rpc).toHaveBeenCalledWith('production_timer_action',
+    { p_company_id: 'c1', p_job_id: 'synthetic-wash', p_action: 'pause' }, expect.anything(), expect.anything()))
+  await card.findByText('Il tuo timer è in pausa')
+  expect(card.getByText(/Davide: al lavoro · Stefania: in pausa/)).toBeInTheDocument()
+  expect(mocked.rpc.mock.calls.some(([name, body]) => name === 'production_timer_action' && body.p_action === 'start')).toBe(false)
+})
