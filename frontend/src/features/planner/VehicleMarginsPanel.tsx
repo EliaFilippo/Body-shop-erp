@@ -106,8 +106,8 @@ function ClosedJobMargins({ data, monthKey, marginHourlyRate }: { data: ErpData;
   return <>
   <details className="panel">
     <summary><strong>Margini a consuntivo per vettura</strong> · {rows.length} commesse completate o consegnate</summary>
-    <p>Importi IVA esclusa. Il margine usa l’importo concordato in commessa, i materiali registrati a consuntivo, il costo dei ricambi e le ore lavorate valorizzate alla tariffa di ogni operatore.</p>
-    {calculated.length > 0 && <p>Margine complessivo su {calculated.length} commesse con dati completi · <strong>{money(totalCents / 100)}</strong></p>}
+    <p>Importi IVA esclusa. Il margine usa l’importo concordato in commessa, i materiali registrati a consuntivo, il costo dei ricambi e le ore lavorate valorizzate alla tariffa attualmente configurata per ogni operatore. Il costo della manodopera e il margine restano stime finché le tariffe storiche non sono verificate.</p>
+    {calculated.length > 0 && <p>Margine complessivo su {calculated.length} commesse con importi calcolabili (eventuali tariffe attuali non sono conferme storiche) · <strong>{money(totalCents / 100)}</strong></p>}
     {rows.length === 0 ? <p>Nessuna commessa consegnata.</p> : <div style={{ overflowX: 'auto' }}>
       <table aria-label="Margini a consuntivo delle commesse consegnate">
         <thead><tr><th scope="col">Targa</th><th scope="col">Cono</th><th scope="col">Commessa</th><th scope="col">Consegna</th><th scope="col">Ricavo senza IVA</th><th scope="col">Ore lavorate</th><th scope="col">Costi per operatore</th><th scope="col">Margine orario</th><th scope="col">Rispetto all’obiettivo</th><th scope="col">Margine a consuntivo</th></tr></thead>
@@ -133,7 +133,7 @@ function ClosedJobMargins({ data, monthKey, marginHourlyRate }: { data: ErpData;
             </div>) : '—'}{!row.laborComplete && <small>Controlla ore e tariffe</small>}</td>
             <td>{row.hourlyRevenue === null ? '—' : `${money(row.hourlyRevenue)}/h`}</td>
             <td style={{color:row.hourlyRevenue===null||target===null?undefined:row.hourlyRevenue<target?'#ff6b6b':'#67d9a3'}}>{row.hourlyRevenue === null || target === null ? '—' : row.hourlyRevenue < target ? 'Sotto obiettivo' : 'Obiettivo raggiunto'}</td>
-            <td>{row.marginCents === null ? 'Consuntivo da completare' : <strong>{money(row.marginCents / 100)}</strong>}</td>
+            <td>{row.marginCents === null ? 'Consuntivo da completare' : <><strong>{money(row.marginCents / 100)}</strong>{row.laborRateEstimated && <small>Stima · tariffe storiche da verificare</small>}</>}</td>
           </tr>
         })}</tbody>
       </table>
