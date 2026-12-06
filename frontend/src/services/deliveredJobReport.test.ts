@@ -58,7 +58,7 @@ describe('closed job margin', () => {
   job.materialActualCost = { amount: 100.02, at: '', note: '' }
   job.phases = [paidPhase(3661)]
   const result = closedJobMargin(job, [internal(28.36)])
-  expect(result).toMatchObject({ revenueCents: 50009, workedSeconds: 3661, marginCents: 37123 })
+  expect(result).toMatchObject({ revenueCents: 50009, workedSeconds: 3661, marginCents: 37123, laborRateEstimated: true })
   expect(result.hourlyRevenue).toBeCloseTo(491.76, 2)
  })
 
@@ -98,7 +98,7 @@ describe('closed job margin', () => {
   const colleague={...a,id:'office-colleague',operatorName:'B',startedAt:'2026-10-26T08:00:00Z',endedAt:'2026-10-26T08:30:00Z'}
   job.phases=[
    phase('a',{tabletWorkedSeconds:1800,operatorAssignments:[a,priorOffice,{...a,id:'office-duplicate'},colleague]}),
-   phase('extra',{notRequired:true,manualExtra:true,tabletWorkedSeconds:0,operatorAssignments:[{...priorOffice,id:'office-extra'}]}),
+   phase('extra',{notRequired:true,manualExtra:true,tabletWorkedSeconds:0,operatorAssignments:[{...priorOffice,id:'office-extra',startedAt:'2026-10-26T07:00:00Z',endedAt:'2026-10-26T07:30:00Z'}]}),
   ]
   await saveDatabase({...structuredClone(emptyData),jobs:[job]})
   const restored=(await loadDatabase()).jobs![0]
@@ -268,6 +268,136 @@ describe('duplicate office assignment IDs (#260)', () => {
   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 3600, missing: 1 })
   expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 3000,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
+
+describe('overlapping office records with distinct IDs (#260)', () => {
+ it('does not certify or charge two disputed records for the same operator', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 60), id: 'office-first' }
+  const colleague = { ...first, id: 'office-colleague', operatorName: 'B', workedMinutes: 30 }
+  for (const second of [
+   { ...first, id: 'office-second' },
+   { ...first, id: 'office-second', operatorName: ' a ', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T11:00:00Z' },
+  ]) {
+   job.phases = [phase('a', { operatorAssignments: [first, second, colleague] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+   expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 2000,
+   })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('preserves consecutive work and simultaneous work by distinct operators', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 60), id: 'office-first', endedAt: '2026-10-26T09:00:00Z' }
+  const second = { ...first, id: 'office-second', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T10:00:00Z' }
+  const colleague = { ...first, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('a', { operatorAssignments: [first, second, colleague] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 10800, missing: 0 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: true, laborCents: 10000, marginCents: 40000,
+  })
+ })
+})
+
+describe('unverifiable office intervals (#260)', () => {
+ it('does not price closed office records with malformed or reversed time boundaries', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 30), id: 'office-a' }
+  const colleague = { ...office, id: 'office-b', operatorName: 'B' }
+  for (const broken of [
+   { ...office, startedAt: 'invalid' },
+   { ...office, endedAt: 'invalid' },
+   { ...office, endedAt: '2026-10-26T07:00:00Z' },
+   { ...office, endedAt: office.startedAt },
+  ]) {
+   job.phases = [phase('a', { operatorAssignments: [broken, colleague] })]
+   const before = JSON.stringify(job)
+   expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+   expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 2000,
+   })
+   expect(JSON.stringify(job)).toBe(before)
+  }
+ })
+ it('withholds independent records when conflicting office copies contaminate their time interval', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const office = { ...tabletWork('a', 'A', 30), id: 'office-a' }
+  const overlap = { ...office, id: 'office-overlap' }
+  const separate = { ...office, id: 'office-separate', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z' }
+  job.phases = [phase('a', { operatorAssignments: [office, { ...office, workedMinutes: 45 }, overlap, separate] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 1800, missing: 1 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, availableLaborCents: 1500 })
+ })
+})
+
+describe('office records intersecting ambiguous tablet mirrors (#260)', () => {
+ it('does not charge a second office record that intersects a partial tablet mirror beyond the tablet interval', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  const mirror = { ...tablet, id: 'office-partial', endedAt: '2026-10-26T11:00:00Z', workedMinutes: 90 }
+  const disputed = { ...tablet, id: 'office-disputed', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z', workedMinutes: 60 }
+  const separate = { ...disputed, id: 'office-separate', startedAt: '2026-10-26T11:00:00Z', endedAt: '2026-10-26T12:00:00Z' }
+  const colleague = { ...disputed, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, mirror, disputed, separate, colleague] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 10800, missing: 1 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 10000,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
+
+describe('cross-phase office history (#260)', () => {
+ it('withholds overlapping office person-time across phases without discarding independent colleagues or signed tablet time', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const a = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T08:30:00Z' }
+  const b = { ...a, id: 'office-second', operatorName: ' a ', startedAt: '2026-10-26T08:15:00Z', endedAt: '2026-10-26T08:45:00Z' }
+  const colleague = { ...a, id: 'office-colleague', operatorName: 'B' }
+  const separate = { ...a, id: 'office-separate', startedAt: '2026-10-26T08:45:00Z', endedAt: '2026-10-26T09:15:00Z' }
+  job.phases = [phase('first', { operatorAssignments: [a, colleague] }), phase('second', { operatorAssignments: [b, separate] }), paidPhase(3600)]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 2, workedSeconds: 7200 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 6500, phasesWithoutTime: ['first', 'second'],
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+ it('keeps touching intervals across phases valid', () => {
+  const job = makeReportJob()
+  const a = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T08:30:00Z' }
+  const b = { ...a, id: 'office-second', startedAt: '2026-10-26T08:30:00Z', endedAt: '2026-10-26T09:00:00Z' }
+  job.phases = [phase('first', { operatorAssignments: [a] }), phase('second', { operatorAssignments: [b] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000 })
+ })
+})
+
+describe('cross-phase unresolved office records (#260)', () => {
+ it('withholds otherwise valid office time overlapping an already disputed record in another phase', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T09:00:00Z' }
+  const overlap = { ...first, id: 'office-overlap', startedAt: '2026-10-26T08:30:00Z', endedAt: '2026-10-26T09:30:00Z' }
+  const independent = { ...first, id: 'office-independent', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T10:00:00Z' }
+  const separate = { ...first, id: 'office-separate', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z' }
+  const colleague = { ...independent, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('first', { operatorAssignments: [first, overlap] }), phase('second', { operatorAssignments: [independent, separate, colleague] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 2, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 3500,
   })
   expect(JSON.stringify(job)).toBe(before)
  })

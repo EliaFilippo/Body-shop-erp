@@ -58,11 +58,13 @@ export function deliveredPhaseTime(phase: JobPhase) {
   byOfficeId.set(row.id,group)
  }
  let conflictingOffice=false
+ const disputedOfficeRows: typeof officeRows=[]
  const officeAssignments=[...byOfficeId.values()].flatMap(group=>{
   const first=group[0]
   if(group.every(row=>row.operatorName===first.operatorName&&row.startedAt===first.startedAt&&
    row.endedAt===first.endedAt&&row.workedMinutes===first.workedMinutes&&row.activityStatus===first.activityStatus)) return [first]
   conflictingOffice=true
+  disputedOfficeRows.push(...group)
   return []
  })
  const sameName=(a: JobPhase['operatorAssignments'][number], b: JobPhase['operatorAssignments'][number])=>
@@ -74,23 +76,92 @@ export function deliveredPhaseTime(phase: JobPhase) {
   !!a.endedAt&&!!b.endedAt&&valid(a.workedMinutes)&&valid(b.workedMinutes)&&
   a.workedMinutes===b.workedMinutes&&Date.parse(a.startedAt)===Date.parse(b.startedAt)&&
   Date.parse(a.endedAt)===Date.parse(b.endedAt)
- const ambiguousOffice=officeAssignments.some(a=>{
+ const ambiguousOfficeRows=officeAssignments.filter(a=>{
   const overlaps=overlapsTablet(a)
   return overlaps.length>0&&(overlaps.length!==1||!exactMirror(a,overlaps[0]))
  })
+ const ambiguousOffice=ambiguousOfficeRows.length>0
  const independentOffice=officeAssignments.filter(a=>overlapsTablet(a).length===0)
- const office=attributed?independentOffice:[]
+ // Different office IDs do not prove independent person-time. Two records
+ // for the same normalized name that overlap may be duplicated or disputed.
+ // Exclude both from the calculable subtotal until an office reconciliation
+ // establishes which minutes belong to each record. Concurrent different
+ // operators and touching (non-overlapping) intervals remain valid.
+ const disputedOfficeIds=new Set<string>()
+ // A conflicting copy cannot establish independent time for another
+ // overlapping office record, including a partial tablet mirror. Also reject malformed closed intervals rather
+ // than treating a duration alone as verified person-time.
+ for(const row of independentOffice){
+  const start=Date.parse(row.startedAt)
+  const end=row.endedAt?Date.parse(row.endedAt):Infinity
+  if(!Number.isFinite(start)||(row.endedAt&&(!Number.isFinite(end)||end<start||
+    (end===start&&row.workedMinutes>0)))||
+    [...disputedOfficeRows,...ambiguousOfficeRows].some(other=>sameName(row,other)&&assignmentOverlaps(row,other))){
+   disputedOfficeIds.add(row.id)
+  }
+ }
+ for(let i=0;i<independentOffice.length;i++){
+  const a=independentOffice[i]
+  for(let j=i+1;j<independentOffice.length;j++){
+   const b=independentOffice[j]
+   if(sameName(a,b)&&assignmentOverlaps(a,b)){
+    disputedOfficeIds.add(a.id)
+    disputedOfficeIds.add(b.id)
+   }
+  }
+ }
+ const office=attributed?independentOffice.filter(a=>!disputedOfficeIds.has(a.id)):[]
  const closedOffice=office.filter(a=>a.endedAt&&valid(a.workedMinutes))
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
- const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice
- return {closed,workedSeconds,manual:office.length>0,
+ const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice && disputedOfficeIds.size===0
+ const unresolvedOffice=[...disputedOfficeRows,...ambiguousOfficeRows,...independentOffice.filter(a=>disputedOfficeIds.has(a.id)||unresolvedAssignment(a))]
+ return {closed,workedSeconds,manual:office.length>0,unresolvedOffice,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
+}
+/** Reconcile closed office records across phases of the same vehicle.
+ * Tablet rows aggregate potentially interrupted sessions; their timestamp
+ * envelope alone cannot establish cross-phase overlap. Keep those signed
+ * totals intact. Office conflicts are withheld, not reassigned or deleted. */
+export function deliveredJobPhaseTimes(job: RepairJob) {
+ const phases=deliveredWorkPhases(job)
+ const times=new Map(phases.map(p=>[p,deliveredPhaseTime(p)]))
+ const office=phases.flatMap(p=>times.get(p)!.closed
+  .filter(a=>!a.id.startsWith('tablet:')&&a.workedMinutes>0)
+  .map(a=>({phase:p,assignment:a})))
+ const unresolved=phases.flatMap(p=>times.get(p)!.unresolvedOffice.map(assignment=>({phase:p,assignment})))
+ const disputed=new Set<JobPhase['operatorAssignments'][number]>()
+ // A record already excluded in a different phase can still cast doubt on
+ // otherwise valid office time. Never resurrect disputed minutes indirectly.
+ for(const a of office){
+  if(unresolved.some(b=>a.phase!==b.phase&&a.assignment.operatorName.trim().toLowerCase()===b.assignment.operatorName.trim().toLowerCase()
+   &&assignmentOverlaps(a.assignment,b.assignment)))disputed.add(a.assignment)
+ }
+ for(let i=0;i<office.length;i++){
+  const a=office[i]
+  for(let j=i+1;j<office.length;j++){
+   const b=office[j]
+   if(a.phase!==b.phase&&a.assignment.operatorName.trim().toLowerCase()===b.assignment.operatorName.trim().toLowerCase()
+     &&assignmentOverlaps(a.assignment,b.assignment)){
+    disputed.add(a.assignment)
+    disputed.add(b.assignment)
+   }
+  }
+ }
+ for(const [phase,time] of times){
+  const excluded=time.closed.filter(a=>disputed.has(a))
+  if(excluded.length)times.set(phase,{...time,
+   closed:time.closed.filter(a=>!disputed.has(a)),
+   workedSeconds:Math.max(0,time.workedSeconds-excluded.reduce((sum,a)=>sum+a.workedMinutes*60,0)),
+   timeComplete:false,assignmentsComplete:false})
+ }
+ return times
 }
 /** Productive person-time: a tablet signature already sums all staff on that phase. */
 export function deliveredJobReport(job:RepairJob){
  const phases=deliveredWorkPhases(job)
+ const times=deliveredJobPhaseTimes(job)
  const groups=new Map<string,{label:string;plannedMinutes:number;allowance:number;workedSeconds:number;missing:number;manual:boolean}>()
  for(const phase of phases){
   const key=phase.sharedTimeKey||phase.id
@@ -98,7 +169,7 @@ export function deliveredJobReport(job:RepairJob){
   item.label=[item.label,phaseDisplayName(phase.name)].filter(Boolean).join(' / ')
   item.plannedMinutes+=valid(phase.estimatedMinutes)?phase.estimatedMinutes:0
   if(phase.sharedTimeKey&&valid(phase.sharedTimeMinutes))item.allowance=Math.max(item.allowance,phase.sharedTimeMinutes)
-  const time=deliveredPhaseTime(phase)
+  const time=times.get(phase)!
   item.workedSeconds+=time.workedSeconds
   item.manual||=time.manual
   if(!time.timeComplete)item.missing++

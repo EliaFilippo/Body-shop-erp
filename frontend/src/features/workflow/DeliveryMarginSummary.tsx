@@ -36,7 +36,7 @@ export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; j
   const otherCost = accounting ? accounting.otherCents : job ? jobOtherDirectCost(job, undefined, closure?.finalized ?? false).cents : null
   const contribution = accounting ? accounting.contributionCents
     : result?.marginCents == null || otherCost === null ? null : result.marginCents - otherCost
-  const provisional = result && (contribution === null || result.materialsToConfirm || result.partsEstimated)
+  const provisional = result && (contribution === null || result.materialsToConfirm || result.partsEstimated || result.laborRateEstimated)
 
   return <>
     {job && result ? <>
@@ -44,7 +44,7 @@ export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; j
       <div className="summary-grid">
         <div className="summary-card"><span>{provisional ? 'Margine provvisorio' : 'Margine a consuntivo'}</span><strong>{money(contribution ?? null)}</strong></div>
         <div className="summary-card"><span>Importo concordato</span><strong>{money(result.revenueCents)}</strong></div>
-        <div className="summary-card"><span>{result.laborComplete ? 'Costo operatori' : 'Costo operatori registrato'}</span><strong>{money(result.laborCents)}</strong></div>
+        <div className="summary-card"><span>{result.laborRateEstimated ? 'Costo operatori a tariffa attuale (stima)' : result.laborComplete ? 'Costo operatori' : 'Costo operatori registrato'}</span><strong>{money(result.laborCents)}</strong></div>
         <div className="summary-card"><span>Materiali{result.materialsToConfirm ? ' da confermare' : ''}</span><strong>{money(result.materialCents)}</strong></div>
         <div className="summary-card"><span>{result.partsCents === null ? 'Ricambi · costo parziale' : result.partsEstimated ? 'Ricambi da preventivo' : 'Ricambi'}</span><strong>{money(result.partsCents)}</strong></div>
         <div className="summary-card"><span>Altri costi diretti</span><strong>{money(otherCost ?? null)}</strong></div>
@@ -55,6 +55,7 @@ export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; j
       <HourlyRevenueComparison net revenue={contribution === null || contribution === undefined ? NaN : contribution / 100} seconds={result.workedSeconds} target={marginTargetRate(data,romeDate.format(new Date()).slice(0,7))?.marginHourlyRate??null}/>
       <p>Le spese generali sono comprese nell’obiettivo: il margine sottrae una sola volta i costi diretti e la manodopera registrata.</p>
       {result.phasesWithoutTime.length > 0 && <p>Ore mancanti o parziali per {result.phasesWithoutTime.map(phaseDisplayName).join(', ')}.</p>}
+      {result.laborRateEstimated && <p>Tariffe storiche da verificare: gli importi degli operatori sono stimati usando le tariffe attualmente configurate, non costi storici confermati.</p>}
       {!result.laborComplete && <p>Il costo operatori include le ore attribuite a operatori con tariffa disponibile.</p>}
       {result.materialCents === null && <p>Registra il totale dei materiali nella scheda commessa, anche se è zero.</p>}
       {(result.partsCents === null || result.partsEstimated) && <p>Registra il costo d’acquisto dei ricambi nella scheda vettura.</p>}

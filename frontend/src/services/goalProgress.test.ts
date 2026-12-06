@@ -44,7 +44,7 @@ it('subtracts Martin, internal labor and materials and reconciles delivery witho
   job.deliveredAt = '2026-11-10T10:00:00Z'
   const result = calculateGoalProgress(data, '2026-11-10')
   expect(result.map(({ done, billed }) => [done, billed])).toEqual([[170, 0], [330, 0], [330, 0]])
-  expect(result[2]).toMatchObject({ goal: 3000, gap: 2670, percent: 11, incomplete: false })
+  expect(result[2]).toMatchObject({ goal: 3000, gap: 2670, percent: 11, incomplete: false, provisional: true })
   const historical = calculateGoalProgress(data, '2026-11-17', undefined, { day: '2026-11-09', week: '2026-11-10' })
   expect(historical.map(({ done }) => done)).toEqual([160, 330, 330])
   expect(historical[2]).toEqual(calculateGoalProgress(data, '2026-11-17')[2])
@@ -194,4 +194,23 @@ it('leaves the full residual unallocated when the remaining calendar is closed',
   const result = remainingWeeklyMarginGoals(data, '2026-11-30', 123.45)
   expect(result).toMatchObject({ totalMinutes: 0, unallocated: 123.45 })
   expect(result.weeks.every(week => week.amount === 0)).toBe(true)
+})
+
+it('withholds disputed office hours across phases from the production margin, not the produced revenue', () => {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.operators = [{ id: 'martin', name: 'Martin', hourlyCost: 20, dailyHours: 8, active: true }]
+  const job = makeReportJob()
+  job.status = 'In lavorazione'
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const assignment = { ...completedPhase.operatorAssignments[0], id: 'office-a' }
+  job.phases = [
+    { ...completedPhase, tabletWorkedSeconds: undefined, operatorAssignments: [assignment] },
+    { ...completedPhase, id: 'paint', name: 'Verniciatura', tabletWorkedSeconds: undefined, operatorAssignments: [{ ...assignment, id: 'office-b' }] },
+  ]
+  data.jobs = [job]
+  const before = JSON.stringify(data)
+  expect(calculateGoalProgress(data, '2026-11-09')[2]).toMatchObject({
+    incomplete: true, hasMargin: false, done: 0, produced: 500, percent: null,
+  })
+  expect(JSON.stringify(data)).toBe(before)
 })
