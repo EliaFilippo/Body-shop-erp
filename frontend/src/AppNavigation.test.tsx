@@ -117,6 +117,23 @@ describe('App navigation impostazioni', () => {
     })
   })
 
+  it('preserva accesso a coni, storico vetture e finanza dal menu operativo (#259)', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    clickSettingsToggle()
+    const menu = within(screen.getByLabelText('Menu principale scorrevole'))
+    for (const [button, heading] of [
+      [/Gestione coni/, 'Gestione coni'],
+      [/Storico veicoli/, 'Storico veicoli'],
+      [/^Finance$/, 'Finance'],
+      [/Gestione RiBa/, 'Gestione RiBa'],
+      [/Preventivi \/ Commesse/, 'Preventivi / Commesse'],
+    ] as const) {
+      fireEvent.click(menu.getByRole('button', { name: button }))
+      expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+    }
+  })
+
   it('mantiene Preventivi / Commesse nel menu operativo anche con Impostazioni aperto', async () => {
     render(<App />)
 
