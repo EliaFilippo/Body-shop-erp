@@ -316,7 +316,7 @@ it('shows the margin in the open planner detail after the vehicle and job are de
   const detail = within(screen.getByRole('heading', { name: 'Dettaglio pianificazione vettura' }).closest('.modal')!)
   expect(detail.getByText('COMM-00001', { exact: true })).toBeVisible()
   expect(detail.getByRole('heading', { name: 'Guadagno alla consegna' })).toBeVisible()
-  expect(detail.getByText('Margine a consuntivo').nextElementSibling).toHaveTextContent('380,00')
-  expect(detail.getByText('Costo operatori').nextElementSibling).toHaveTextContent('20,00')
+  expect(detail.getByText('Margine provvisorio').nextElementSibling).toHaveTextContent('380,00')
+  expect(detail.getByText('Costo operatori a tariffa attuale (stima)').nextElementSibling).toHaveTextContent('20,00')
 
 })
