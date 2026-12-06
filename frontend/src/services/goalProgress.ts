@@ -2,7 +2,7 @@ import { finalizedJobCosts } from './finalizedJobCosts'
 import { monthlyPayrollActual } from './monthlyPayrollActual'
 import type { ErpData } from '../types'
 import { closedJobPartsCost, closedJobMargin, jobOtherDirectCost, operatorHourlyCost, recordedPhaseLabor } from './closedJobMargin'
-import { deliveredWorkPhases } from './deliveredJobReport'
+import { deliveredJobPhaseTimes, deliveredWorkPhases } from './deliveredJobReport'
 import { historicalRevenues, isRealizedInvoice } from './historicalActuals'
 import { calculateJobMaterialMargin } from './jobMaterialCosts'
 import type { VehicleWork } from './productionPlanningState'
@@ -74,6 +74,7 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
     const netBeforeLabor = Number.isFinite(job.taxableAmount) && partsCents !== null && (!finalized || !partsEstimated) && materialCost !== undefined && Number.isFinite(materialCost) && other.cents !== null
       ? cents(job.taxableAmount) - partsCents - cents(materialCost) - other.cents : null
     const phases = deliveredWorkPhases(job)
+    const phaseTimes = deliveredJobPhaseTimes(job)
     const sharedCounts = new Map<string, number>()
     for (const phase of phases) {
       if (phase.sharedTimeKey && !phase.notRequired) sharedCounts.set(phase.sharedTimeKey, (sharedCounts.get(phase.sharedTimeKey) ?? 0) + 1)
@@ -88,7 +89,7 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
     phases.forEach((phase, index) => {
       const date = phase.status === 'Completata' ? dayOf(phase.completedAt || phase.endedAt) : undefined
       if (!date || date > today || (deliveryDate && date > deliveryDate)) return
-      const labor = recordedPhaseLabor(phase, settings.operators)
+      const labor = recordedPhaseLabor(phase, settings.operators, phaseTimes.get(phase)!)
       const laborCents = labor.complete
         ? cents(labor.workers.reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0))
         : null
@@ -101,13 +102,13 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
       creditedMargin += marginCents ?? 0
       const internalLaborCents = marginCents === null ? 0 : cents(labor.workers.filter(worker => internalIds.has(worker.id)).reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0))
       creditedInternalLabor += internalLaborCents
-      production.push({ date, marginCents, provisional: provisional || !finalized, internalLaborCents, producedCents })
+      production.push({ date, marginCents, provisional: provisional || !finalized || labor.workers.some(worker => worker.rate !== null), internalLaborCents, producedCents })
     })
     if (accountingDate && accountingDate <= today) {
       const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, finalized)
       const marginCents = closed.marginCents === null || other.cents === null ? null : closed.marginCents - other.cents - creditedMargin
       const internalLaborCents = marginCents === null ? 0 : closed.operatorLabor.filter(worker => internalIds.has(worker.id)).reduce((sum, worker) => sum + (worker.costCents ?? 0), 0) - creditedInternalLabor
-      production.push({ date: accountingDate, marginCents, provisional, internalLaborCents, producedCents: revenueCents - creditedRevenue })
+      production.push({ date: accountingDate, marginCents, provisional: provisional || closed.laborRateEstimated, internalLaborCents, producedCents: revenueCents - creditedRevenue })
     }
   }
   const federica = operators.filter(operator => operator.name.trim().toLowerCase() === 'federica')
@@ -161,6 +162,7 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
     const offVehicleCostIncomplete = expenses.some(entry => entry.costCents === null)
     const incomplete = recognized.some(entry => entry.marginCents === null) || offVehicleCostIncomplete
     const provisional = recognized.some(entry => entry.marginCents !== null && entry.provisional)
+      || expenses.some(entry => entry.seconds !== null && entry.seconds > 0 && entry.costCents !== null)
     const hasMargin = !incomplete || recognized.some(entry => entry.marginCents !== null) || offVehicleCostCents > 0
     const invoiced = billed.reduce((sum, entry) => includes(entry.date) ? sum + entry.amount : sum, 0)
     const target = cents(goal) / 100
