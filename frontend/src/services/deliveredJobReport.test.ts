@@ -338,3 +338,22 @@ describe('unverifiable office intervals (#260)', () => {
   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: false, laborCents: null, availableLaborCents: 1500 })
  })
 })
+
+describe('office records intersecting ambiguous tablet mirrors (#260)', () => {
+ it('does not charge a second office record that intersects a partial tablet mirror beyond the tablet interval', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const tablet = tabletWork('a', 'A', 60)
+  const mirror = { ...tablet, id: 'office-partial', endedAt: '2026-10-26T11:00:00Z', workedMinutes: 90 }
+  const disputed = { ...tablet, id: 'office-disputed', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z', workedMinutes: 60 }
+  const separate = { ...disputed, id: 'office-separate', startedAt: '2026-10-26T11:00:00Z', endedAt: '2026-10-26T12:00:00Z' }
+  const colleague = { ...disputed, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('a', { tabletWorkedSeconds: 3600, operatorAssignments: [tablet, mirror, disputed, separate, colleague] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, workedSeconds: 10800, missing: 1 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 10000,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
