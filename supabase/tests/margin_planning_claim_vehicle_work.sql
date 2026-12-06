@@ -1,5 +1,11 @@
 \set ON_ERROR_STOP on
 \ir ../migrations/20261111184500_federica_vehicle_work.sql
+-- Capture original identities and definitions before migration. Temp table survives
+-- the transactional migration and rollback scripts, only in this CI connection.
+create temp table original_margin_claims as
+ select oid, proname, pg_get_functiondef(oid) as definition, proacl::text as acl
+ from pg_proc where oid in ('public.production_nightly_claim(uuid,text)'::regprocedure,
+ 'public.production_completion_claim(uuid,text,bigint)'::regprocedure);
 \ir ../migrations/20261205210000_margin_planning_claim_vehicle_work.sql
 \ir ../migrations/20261205210000_margin_planning_claim_vehicle_work.sql
 begin;
@@ -35,3 +41,29 @@ do $$declare company uuid:='9b000000-0000-0000-0000-000000000001';claim jsonb;be
 end $$;
 reset role;
 rollback;
+
+-- Exercise the explicit release rollback in the disposable database, not production.
+\ir ../rollback/20261205210000_margin_planning_claim_vehicle_work.sql
+do $$
+begin
+ if (select count(*) from original_margin_claims)=0 or exists (
+  select 1 from original_margin_claims old left join pg_proc p on p.oid=old.oid
+  where p.oid is null or p.proname<>old.proname
+    or pg_get_functiondef(p.oid) is distinct from old.definition
+    or p.proacl::text is distinct from old.acl
+ ) then raise exception 'Rollback did not restore original claim definitions and grants';end if;
+ if to_regprocedure('public.production_nightly_claim_before_margin_feed(uuid,text)') is not null
+ or to_regprocedure('public.production_completion_claim_before_margin_feed(uuid,text,bigint)') is not null
+ or to_regprocedure('public.production_margin_claim_vehicle_work(uuid,jsonb)') is not null
+ then raise exception 'Rollback left margin-feed objects';end if;
+end $$;
+-- Verify that a later retry can install the migration again.
+\ir ../migrations/20261205210000_margin_planning_claim_vehicle_work.sql
+do $$
+begin
+ if not has_function_privilege('service_role','production_nightly_claim(uuid,text)','execute')
+ or not has_function_privilege('service_role','production_completion_claim(uuid,text,bigint)','execute')
+ or has_function_privilege('authenticated','production_nightly_claim(uuid,text)','execute')
+ or has_function_privilege('authenticated','production_completion_claim(uuid,text,bigint)','execute')
+ then raise exception 'Incorrect grants after reapplication';end if;
+end $$;
