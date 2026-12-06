@@ -1,6 +1,6 @@
 import type { JobPhase, PlannerOperator, RepairJob } from '../types'
 import { isProductionLabourLine } from './liveProduction'
-import { deliveredJobReport, deliveredPhaseTime, deliveredWorkPhases } from './deliveredJobReport'
+import { deliveredJobReport, deliveredPhaseTime, deliveredJobPhaseTimes, deliveredWorkPhases } from './deliveredJobReport'
 
 const cents = (amount: number) => Math.round((amount + Number.EPSILON) * 100)
 const knownAmount = (amount: number | undefined): amount is number =>
@@ -11,8 +11,8 @@ export function operatorHourlyCost(operator: PlannerOperator) {
   return knownAmount(rate) && rate > 0 ? rate : null
 }
 
-export function recordedPhaseLabor(phase: JobPhase, operators: PlannerOperator[]) {
-  const { closed, assignmentsComplete } = deliveredPhaseTime(phase)
+export function recordedPhaseLabor(phase: JobPhase, operators: PlannerOperator[], time = deliveredPhaseTime(phase)) {
+  const { closed, assignmentsComplete } = time
   const workers = closed.filter(assignment => assignment.workedMinutes > 0).map(assignment => {
     const name = assignment.operatorName.trim()
     const byId = operators.find(operator => assignment.id === 'tablet:' + operator.id)
@@ -68,9 +68,11 @@ export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], re
   const workers = new Map<string, ReturnType<typeof recordedPhaseLabor>['workers'][number]>()
   let laborComplete = complete
   const phasesWithoutTime = new Set<string>()
+  const phaseTimes = deliveredJobPhaseTimes(job)
   for (const phase of deliveredWorkPhases(job)) {
-    if (!deliveredPhaseTime(phase).timeComplete) phasesWithoutTime.add(phase.name)
-    const labor = recordedPhaseLabor(phase, operators)
+    const time = phaseTimes.get(phase)!
+    if (!time.timeComplete) phasesWithoutTime.add(phase.name)
+    const labor = recordedPhaseLabor(phase, operators, time)
     if (!labor.complete) laborComplete = false
     for (const worker of labor.workers) {
       const total = workers.get(worker.id)

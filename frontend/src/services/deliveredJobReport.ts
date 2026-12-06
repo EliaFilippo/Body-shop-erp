@@ -119,9 +119,41 @@ export function deliveredPhaseTime(phase: JobPhase) {
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
 }
+/** Reconcile closed office records across phases of the same vehicle.
+ * Tablet rows aggregate potentially interrupted sessions; their timestamp
+ * envelope alone cannot establish cross-phase overlap. Keep those signed
+ * totals intact. Office conflicts are withheld, not reassigned or deleted. */
+export function deliveredJobPhaseTimes(job: RepairJob) {
+ const phases=deliveredWorkPhases(job)
+ const times=new Map(phases.map(p=>[p,deliveredPhaseTime(p)]))
+ const office=phases.flatMap(p=>times.get(p)!.closed
+  .filter(a=>!a.id.startsWith('tablet:')&&a.workedMinutes>0)
+  .map(a=>({phase:p,assignment:a})))
+ const disputed=new Set<JobPhase['operatorAssignments'][number]>()
+ for(let i=0;i<office.length;i++){
+  const a=office[i]
+  for(let j=i+1;j<office.length;j++){
+   const b=office[j]
+   if(a.phase!==b.phase&&a.assignment.operatorName.trim().toLowerCase()===b.assignment.operatorName.trim().toLowerCase()
+     &&assignmentOverlaps(a.assignment,b.assignment)){
+    disputed.add(a.assignment)
+    disputed.add(b.assignment)
+   }
+  }
+ }
+ for(const [phase,time] of times){
+  const excluded=time.closed.filter(a=>disputed.has(a))
+  if(excluded.length)times.set(phase,{...time,
+   closed:time.closed.filter(a=>!disputed.has(a)),
+   workedSeconds:Math.max(0,time.workedSeconds-excluded.reduce((sum,a)=>sum+a.workedMinutes*60,0)),
+   timeComplete:false,assignmentsComplete:false})
+ }
+ return times
+}
 /** Productive person-time: a tablet signature already sums all staff on that phase. */
 export function deliveredJobReport(job:RepairJob){
  const phases=deliveredWorkPhases(job)
+ const times=deliveredJobPhaseTimes(job)
  const groups=new Map<string,{label:string;plannedMinutes:number;allowance:number;workedSeconds:number;missing:number;manual:boolean}>()
  for(const phase of phases){
   const key=phase.sharedTimeKey||phase.id
@@ -129,7 +161,7 @@ export function deliveredJobReport(job:RepairJob){
   item.label=[item.label,phaseDisplayName(phase.name)].filter(Boolean).join(' / ')
   item.plannedMinutes+=valid(phase.estimatedMinutes)?phase.estimatedMinutes:0
   if(phase.sharedTimeKey&&valid(phase.sharedTimeMinutes))item.allowance=Math.max(item.allowance,phase.sharedTimeMinutes)
-  const time=deliveredPhaseTime(phase)
+  const time=times.get(phase)!
   item.workedSeconds+=time.workedSeconds
   item.manual||=time.manual
   if(!time.timeComplete)item.missing++

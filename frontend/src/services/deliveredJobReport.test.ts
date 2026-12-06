@@ -98,7 +98,7 @@ describe('closed job margin', () => {
   const colleague={...a,id:'office-colleague',operatorName:'B',startedAt:'2026-10-26T08:00:00Z',endedAt:'2026-10-26T08:30:00Z'}
   job.phases=[
    phase('a',{tabletWorkedSeconds:1800,operatorAssignments:[a,priorOffice,{...a,id:'office-duplicate'},colleague]}),
-   phase('extra',{notRequired:true,manualExtra:true,tabletWorkedSeconds:0,operatorAssignments:[{...priorOffice,id:'office-extra'}]}),
+   phase('extra',{notRequired:true,manualExtra:true,tabletWorkedSeconds:0,operatorAssignments:[{...priorOffice,id:'office-extra',startedAt:'2026-10-26T07:00:00Z',endedAt:'2026-10-26T07:30:00Z'}]}),
   ]
   await saveDatabase({...structuredClone(emptyData),jobs:[job]})
   const restored=(await loadDatabase()).jobs![0]
@@ -355,5 +355,31 @@ describe('office records intersecting ambiguous tablet mirrors (#260)', () => {
    laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 10000,
   })
   expect(JSON.stringify(job)).toBe(before)
+ })
+})
+
+describe('cross-phase office history (#260)', () => {
+ it('withholds overlapping office person-time across phases without discarding independent colleagues or signed tablet time', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const a = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T08:30:00Z' }
+  const b = { ...a, id: 'office-second', operatorName: ' a ', startedAt: '2026-10-26T08:15:00Z', endedAt: '2026-10-26T08:45:00Z' }
+  const colleague = { ...a, id: 'office-colleague', operatorName: 'B' }
+  const separate = { ...a, id: 'office-separate', startedAt: '2026-10-26T08:45:00Z', endedAt: '2026-10-26T09:15:00Z' }
+  job.phases = [phase('first', { operatorAssignments: [a, colleague] }), phase('second', { operatorAssignments: [b, separate] }), paidPhase(3600)]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 2, workedSeconds: 7200 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 6500, phasesWithoutTime: ['first', 'second'],
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+ it('keeps touching intervals across phases valid', () => {
+  const job = makeReportJob()
+  const a = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T08:30:00Z' }
+  const b = { ...a, id: 'office-second', startedAt: '2026-10-26T08:30:00Z', endedAt: '2026-10-26T09:00:00Z' }
+  job.phases = [phase('first', { operatorAssignments: [a] }), phase('second', { operatorAssignments: [b] })]
+  expect(deliveredJobReport(job)).toMatchObject({ complete: true, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000 })
  })
 })
