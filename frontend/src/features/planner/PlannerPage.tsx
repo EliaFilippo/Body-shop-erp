@@ -2,7 +2,7 @@ import { DeliveryMarginDetails } from '../workflow/DeliveryMarginSummary'
 import { isVehicleDeliveredStatus } from '../../services/vehicleStatuses'
 import { deliveredWorkPhases, reportDuration } from '../../services/deliveredJobReport'
 import type { VehicleWork } from '../../services/productionPlanningState'
-import { marginTargetRate } from '../../services/marginTargetRate'
+import { effectiveMarginTargetRate } from '../../services/configuredMonthlyMarginLedger'
 import { MarginTargetRatePanel } from '../dashboard/MarginTargetRatePanel'
 import { VehicleMarginsPanel } from './VehicleMarginsPanel'
 import type {CompletionForecast} from '../../services/completionPlanning'
@@ -290,7 +290,7 @@ export function PlannerPage({ data, vehicleWork, liveForecasts, customerById, on
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(null)
 
   const targetMonth=todayKey().slice(0,7)
-  const marginRate = useMemo(() => marginTargetRate(data, targetMonth, undefined, undefined, vehicleWork), [data, targetMonth, vehicleWork])
+  const marginRate = useMemo(() => effectiveMarginTargetRate(data, targetMonth, undefined, vehicleWork), [data, targetMonth, vehicleWork])
   const targetRate=useMemo(()=>monthlyTargetRate(data.plannerSettings,targetMonth),[data.plannerSettings,targetMonth])
   const targetMonthLabel=new Intl.DateTimeFormat('it-IT',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(`${targetMonth}-01T12:00:00Z`))
   const money=(amount:number)=>amount.toLocaleString('it-IT',{style:'currency',currency:'EUR'})

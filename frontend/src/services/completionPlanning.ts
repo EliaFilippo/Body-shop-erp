@@ -1,12 +1,13 @@
 import { closedPlanningWork, waitingPartsPlanningWork } from './closedPlanningWork'
 import {toRomePlanningClock,fromRomePlanningClock,localizePlanningTimestamps} from './romePlanningClock'
-import type {ErpData,OperatorDayProgram,OperatorProgramTask,PlannerAssignment} from '../types'
+import type {ErpData,MarginPlanningSnapshot,OperatorDayProgram,OperatorProgramTask,PlannerAssignment} from '../types'
+import {serverMarginSnapshot} from './serverMarginSnapshot'
 import {applyProductionPlanningState,type ProductionPlanningState} from './productionPlanningState'
 import {applyLivePhaseChecks} from './liveProduction'
 import {generateOperatorPrograms,phaseResidualMinutes} from './planner'
 import {addWorkingMinutes,nextWorkingInstant} from './workCalendar'
 export interface CompletionForecast {vehicleId:string;jobId:string;date:string|null;endAt:string|null}
-export interface CompletionPlan {generation:number;generatedAt:string;operatorPrograms:OperatorDayProgram[];plannerAssignments:PlannerAssignment[];forecasts:CompletionForecast[];warnings:string[]}
+export interface CompletionPlan {generation:number;generatedAt:string;operatorPrograms:OperatorDayProgram[];plannerAssignments:PlannerAssignment[];forecasts:CompletionForecast[];warnings:string[];margin?:MarginPlanningSnapshot}
 const romeDate=(iso:string)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(iso))
 /** Simulation only. Real signatures/timers and quoted hours are never modified. */
 export function buildCompletionPlan(data:ErpData,state:ProductionPlanningState,generation:number):CompletionPlan{
@@ -38,7 +39,7 @@ export function buildCompletionPlan(data:ErpData,state:ProductionPlanningState,g
    const finish=nextShift>clockNow?new Date(Date.parse(clockNow)+minutes*60000).toISOString():addWorkingMinutes(start,minutes,actual.plannerSettings,operator)
    availability.operators[operator.id]=[availability.operators[operator.id]??'',finish].sort().at(-1)!
    end=[end,finish].sort().at(-1)!
-   if(!waitingJobs.has(job.id))fixed.push({id:`running:${job.id}:${phase.id}:${operator.id}`,operatorId:operator.id,operatorName:operator.name,vehicleId:job.vehicleId??'',plate:job.plate,jobId:job.id,jobNumber:job.number,phaseId:phase.id,phaseName:phase.name,startAt:start,endAt:finish,plannedMinutes:minutes,priority:job.priority,reason:'Lavorazione già avviata · operatore mantenuto sulla vettura',panelNames:[],panelNotes:[],originalPlannedDate:day,scheduleDeltaMinutes:0,isAdvancedFromFuture:false,overtimeMinutes:0,revision})
+   if(!waitingJobs.has(job.id))fixed.push({id:`running:${job.id}:${phase.id}:${operator.id}`,manualOnlyStationWork:phase.manualOnlyStationWork===true,operatorId:operator.id,operatorName:operator.name,vehicleId:job.vehicleId??'',plate:job.plate,jobId:job.id,jobNumber:job.number,phaseId:phase.id,phaseName:phase.name,startAt:start,endAt:finish,plannedMinutes:minutes,priority:job.priority,reason:'Lavorazione già avviata · operatore mantenuto sulla vettura',panelNames:[],panelNotes:[],originalPlannedDate:day,scheduleDeltaMinutes:0,isAdvancedFromFuture:false,overtimeMinutes:0,revision})
   }
   availability.jobs[job.id]=[availability.jobs[job.id]??'',end].sort().at(-1)!
   // Virtual completion makes the remaining sequence forecastable, not signed.
@@ -74,7 +75,10 @@ export function buildCompletionPlan(data:ErpData,state:ProductionPlanningState,g
  })
  const assignments=new Map<string,PlannerAssignment>()
  for(const task of tasks){const date=romeDate(task.startAt),key=task.vehicleId+'|'+date;const row=assignments.get(key)??{vehicleId:task.vehicleId,date,protectedHours:0,normalHours:0};row.protectedHours+=task.plannedMinutes/60;row.normalHours+=task.plannedMinutes/60;assignments.set(key,row)}
- return {generation,generatedAt:now,operatorPrograms:programs,plannerAssignments:[...assignments.values()],forecasts,warnings:[...new Set(warnings)]}
+ // The economic snapshot is informational and dated. It is not overlaid on
+ // office settings or the tablet program; it uses actual, not simulation.
+ const margin=serverMarginSnapshot(actual,state)
+ return {...(margin?{margin}:{}),generation,generatedAt:now,operatorPrograms:programs,plannerAssignments:[...assignments.values()],forecasts,warnings:[...new Set(warnings)]}
 }
 export function overlayCompletionPlan(data:ErpData,plan:CompletionPlan|null):ErpData{
  if(!plan||Date.parse(plan.generatedAt)<=Date.parse(data.nightlyPlanning?.generatedAt??'1970-01-01'))return data

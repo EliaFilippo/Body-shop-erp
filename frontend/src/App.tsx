@@ -1,6 +1,6 @@
 import { StaffEfficiency } from './features/production/OperationalEfficiency'
 import type { NoticesConnection } from './features/production/PhaseNotices'
-import { marginTargetRate } from './services/marginTargetRate'
+import { effectiveMarginTargetRate, snapshotCurrentMarginBudget } from './services/configuredMonthlyMarginLedger'
 import { RibaManagementPage } from './features/finance/RibaManagementPage'
 import { VehicleScheduleDates } from './features/cones/VehicleScheduleDates'
 import { setVehicleScheduleDates } from './services/vehicleScheduleDates'
@@ -1405,7 +1405,7 @@ function App() {
           }
         }} />}
         {view === 'internal-costs' && <InternalCostsSettingsPage settings={data.plannerSettings} onSave={async (internalCostSettings: NonNullable<ErpData['plannerSettings']['internalCostSettings']>) => {
-          const nextData = { ...data, plannerSettings: { ...data.plannerSettings, internalCostSettings } }
+          const nextData = { ...data, plannerSettings: snapshotCurrentMarginBudget({ ...data.plannerSettings, internalCostSettings }) }
           try {
             await saveDatabase(nextData)
             setData(nextData)
@@ -3305,7 +3305,7 @@ function AcceptanceEditor({ vehicleWork, acceptance, data, customerById, onSave,
       </div>
       {quoteOpen && <div className="panel table-panel">
         <div className="panel-head"><div><span className="eyebrow">PASSAGGIO 3</span><h3>Preventivo</h3><p>Calcolo economico collegato alla pratica.</p></div></div>
-        <DamageQuoteEditor marginTarget={marginTargetRate(data,acceptance.quote.monthKey,undefined,undefined,vehicleWork)} settings={data.plannerSettings} quote={acceptance.quote} onSavePreset={onSaveDamagePreset} onChange={(quote) => {
+        <DamageQuoteEditor marginTarget={effectiveMarginTargetRate(data,acceptance.quote.monthKey,undefined,vehicleWork)} settings={data.plannerSettings} quote={acceptance.quote} onSavePreset={onSaveDamagePreset} onChange={(quote) => {
           const current = latestAcceptanceRef.current
           saveAcceptance({ ...current, quote, updatedAt: new Date().toISOString() })
         }} />

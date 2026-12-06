@@ -360,6 +360,8 @@ export interface CompanyClosureEntry {
 }
 
 export interface OperatorProgramTask {
+  /** Projection of work already started manually, not an independent station booking. */
+  manualOnlyStationWork?: boolean
   id: string
   operatorId: string
   operatorName: string
@@ -622,7 +624,25 @@ export interface ManualOperatorDay {
   assignments: { operatorId: string; jobId: string; phaseId: string }[]
 }
 
+/** Explicitly verified inputs for the margin ledger; separate from invoice goals.
+ * Historic base targets are snapshots, never today's recurring costs.
+ * Confirmation concerns source coverage, not whether an estimate is final. */
+export interface MonthlyMarginCarryMonth {
+  monthKey: string
+  desiredProfit: number | null
+  budgetConfirmed: boolean
+  historicalBaseGoal: number | null
+  productionCoverageComplete: boolean
+  historicalProductionCoverageComplete: boolean
+}
+export interface MonthlyMarginCarrySettings {
+  startMonth: string
+  openingCarry: number | null
+  months: MonthlyMarginCarryMonth[]
+}
+
 export interface PlannerSettings {
+  monthlyMarginCarry?: MonthlyMarginCarrySettings
   manualOperatorDays?: ManualOperatorDay[]
   operatorProgramEditedAt?: string
   operatorDayExtensions?: OperatorDayExtension[]
@@ -1258,7 +1278,22 @@ export interface JobWorkflowKpis {
   onTimeCompletionRate: number
 }
 
+/** Read-only margin ledger as of the real production date, never a revenue goal
+ * or a forecasted completion. Optional for older planner versions. */
+export interface MarginPlanningSnapshot {
+  asOf: string
+  monthKey: string
+  baseGoal: number | null
+  carryIn: number | null
+  target: number | null
+  marginProduced: number | null
+  remaining: number | null
+  incomplete: boolean
+  carryProvisional: boolean
+  provisional: boolean
+}
 export interface NightlyEconomicSnapshot {
+ margin?: MarginPlanningSnapshot
  observationStart?:string|null;observationDays?:number
  monthKey:string;plannedFor:string;asOf:string;monthlyGoal:number;realizedNetRevenue:number;residualRevenue:number
  productiveHours:number;paidHours:number;accruedOperatingCosts:number;payrollInMonthlyCosts:boolean

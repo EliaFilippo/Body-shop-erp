@@ -7,9 +7,13 @@ permissions:
 jobs:
   postgres:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 17]
     services:
       postgres:
-        image: postgres:16
+        image: postgres:${{ matrix.postgres }}
         env:
           POSTGRES_PASSWORD: integration-test-only
           POSTGRES_DB: production_test
@@ -121,6 +125,8 @@ jobs:
           psql -v ON_ERROR_STOP=1 -c "do \$\$begin if (select count(*) from production_live_segments where ended_at is null)<>1 then raise exception 'Concurrent duplicate'; end if; end\$\$;"
       - name: Tablet closure, canonical cones, and preserved historical timers
         run: psql -f supabase/tests/tablet_job_closure.sql
+      - name: Margin planner claims preserve private work feed and authentication
+        run: psql -f supabase/tests/margin_planning_claim_vehicle_work.sql
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -141,5 +147,22 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Type-check Edge Functions with pinned Deno
-        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts
+      - run: npm ci
+        working-directory: frontend
+      - name: Rebuild both planner bundles from shared sources
+        run: |
+          node scripts/build-nightly-planner.mjs
+          node scripts/build-completion-planner.mjs
+      - name: Verify checked-in planner bundles match their sources
+        run: git diff --exit-code -- supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
+      - name: Type-check rebuilt Edge Functions with pinned Deno
+        run: npx --yes deno@2.9.6 check supabase/functions/operator-pin/index.ts supabase/functions/nightly-planner/index.ts supabase/functions/completion-planner/index.ts
+      - name: Preserve generated planner bundles for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: planner-bundles
+          path: |
+            supabase/functions/nightly-planner/index.ts
+            supabase/functions/completion-planner/index.ts
+          retention-days: 7
+          if-no-files-found: error
