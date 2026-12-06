@@ -55,7 +55,7 @@ export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; j
       <HourlyRevenueComparison net revenue={contribution === null || contribution === undefined ? NaN : contribution / 100} seconds={result.workedSeconds} target={marginTargetRate(data,romeDate.format(new Date()).slice(0,7))?.marginHourlyRate??null}/>
       <p>Le spese generali sono comprese nell’obiettivo: il margine sottrae una sola volta i costi diretti e la manodopera registrata.</p>
       {result.phasesWithoutTime.length > 0 && <p>Ore mancanti o parziali per {result.phasesWithoutTime.map(phaseDisplayName).join(', ')}.</p>}
-      {result.laborRateEstimated && <p>Tariffe storiche da verificare: gli importi degli operatori sono stimati usando le tariffe attualmente configurate, non costi storici confermati.</p>}
+      {result.laborRateEstimated && <p>Costo operatori stimato sulle tariffe individuali attualmente configurate. Non è un costo storico certificato; il margine calcolabile resta disponibile come stima.</p>}
       {!result.laborComplete && <p>Il costo operatori include le ore attribuite a operatori con tariffa disponibile.</p>}
       {result.materialCents === null && <p>Registra il totale dei materiali nella scheda commessa, anche se è zero.</p>}
       {(result.partsCents === null || result.partsEstimated) && <p>Registra il costo d’acquisto dei ricambi nella scheda vettura.</p>}
