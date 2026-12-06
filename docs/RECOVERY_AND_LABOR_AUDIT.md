@@ -57,6 +57,40 @@ SELECT count(*) AS segment_groups,
        (SELECT count(*) FROM c LEFT JOIN s USING(company_id,job_id,phase_id)
         WHERE s.segments IS NULL) AS checks_without_segments
 FROM pairs;
+-- Compare the tablet assignment projection in the office snapshot with raw closed segments.
+-- Matching pairs are two representations of the same work, not two expenses.
+WITH phases AS (
+  SELECT e.company_id, j->>'id' AS job_id, p->>'id' AS phase_id, p
+  FROM public.erp_snapshots e
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(e.payload->'jobs','[]')) j
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(j->'phases','[]')) p
+), s AS (
+  SELECT company_id,job_id,phase_id,operator_id,
+         sum(extract(epoch FROM ended_at-started_at)) AS seconds
+  FROM public.production_live_segments
+  WHERE ended_at IS NOT NULL GROUP BY 1,2,3,4
+), t AS (
+  SELECT p.company_id,p.job_id,p.phase_id,substring(a->>'id' FROM 8) AS operator_id,
+         count(*) AS assignment_count,
+         sum(CASE WHEN jsonb_typeof(a->'workedMinutes')='number'
+             THEN (a->>'workedMinutes')::numeric*60 END) AS seconds
+  FROM phases p
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(p.p->'operatorAssignments','[]')) a
+  WHERE a->>'id' LIKE 'tablet:%' AND a->>'activityStatus'='Concluso'
+  GROUP BY 1,2,3,4
+), pairs AS (
+  SELECT s.seconds AS segment_seconds,t.seconds AS mirror_seconds,t.assignment_count
+  FROM s FULL JOIN t USING(company_id,job_id,phase_id,operator_id)
+)
+SELECT count(*) AS operator_phase_groups,
+       count(*) FILTER (WHERE segment_seconds IS NOT NULL AND mirror_seconds IS NOT NULL
+                         AND abs(segment_seconds-mirror_seconds)<=1) AS matched_mirror,
+       count(*) FILTER (WHERE segment_seconds IS NOT NULL AND mirror_seconds IS NOT NULL
+                         AND abs(segment_seconds-mirror_seconds)>1) AS differing_mirror,
+       count(*) FILTER (WHERE segment_seconds IS NOT NULL AND mirror_seconds IS NULL) AS no_closed_office_mirror,
+       count(*) FILTER (WHERE segment_seconds IS NULL AND mirror_seconds IS NOT NULL) AS mirror_without_segment,
+       count(*) FILTER (WHERE assignment_count>1) AS repeated_mirror_identity
+FROM pairs;
 ROLLBACK;
 ```
 
