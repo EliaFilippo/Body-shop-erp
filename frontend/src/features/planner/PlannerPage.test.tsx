@@ -254,11 +254,15 @@ it('includes a vehicle delivered from its vehicle record and shows the margin on
   const table = within(screen.getByRole('table', { name: 'Margini a consuntivo delle commesse consegnate' }))
   expect(table.getByText('10/11/2026')).toBeVisible()
   expect(table.getByText(/374,16/)).toBeVisible()
+  expect(table.getByText('Stima · tariffe storiche da verificare')).toBeVisible()
   expect(table.queryByText(/Materiali da confermare/)).not.toBeInTheDocument()
   expect(screen.getByText(/Margine complessivo su/)).toBeVisible()
   fireEvent.click(table.getByRole('button', { name: 'Guadagno alla consegna AB123CD' }))
   const summary = within(screen.getByRole('heading', { name: 'Guadagno alla consegna · AB123CD' }).closest('.modal')!)
   expect(summary.getByText(/374,16/)).toBeVisible()
+  expect(summary.getByText('Margine provvisorio')).toBeVisible()
+  expect(summary.getByText('Costo operatori a tariffa attuale (stima)')).toBeVisible()
+  expect(summary.queryByText('Margine a consuntivo')).not.toBeInTheDocument()
 })
 
 it('shows recorded work and the ready vehicle status after the last production phase', () => {
@@ -312,7 +316,7 @@ it('shows the margin in the open planner detail after the vehicle and job are de
   const detail = within(screen.getByRole('heading', { name: 'Dettaglio pianificazione vettura' }).closest('.modal')!)
   expect(detail.getByText('COMM-00001', { exact: true })).toBeVisible()
   expect(detail.getByRole('heading', { name: 'Guadagno alla consegna' })).toBeVisible()
-  expect(detail.getByText('Margine a consuntivo').nextElementSibling).toHaveTextContent('380,00')
-  expect(detail.getByText('Costo operatori').nextElementSibling).toHaveTextContent('20,00')
+  expect(detail.getByText('Margine provvisorio').nextElementSibling).toHaveTextContent('380,00')
+  expect(detail.getByText('Costo operatori a tariffa attuale (stima)').nextElementSibling).toHaveTextContent('20,00')
 
 })
