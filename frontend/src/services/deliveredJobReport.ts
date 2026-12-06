@@ -115,7 +115,8 @@ export function deliveredPhaseTime(phase: JobPhase) {
  const closed=[...closedTablet,...closedOffice]
  const workedSeconds=tabletTotal+closedOffice.reduce((sum,a)=>sum+a.workedMinutes*60,0)
  const allClosed=!conflictingTablet&&!conflictingOffice&&closed.length===tablet.length+office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice && disputedOfficeIds.size===0
- return {closed,workedSeconds,manual:office.length>0,
+ const unresolvedOffice=[...disputedOfficeRows,...ambiguousOfficeRows,...independentOffice.filter(a=>disputedOfficeIds.has(a.id)||unresolvedAssignment(a))]
+ return {closed,workedSeconds,manual:office.length>0,unresolvedOffice,
   timeComplete:allClosed&&(signed||closed.length>0),
   assignmentsComplete:allClosed&&attributed&&(signed||closed.length>0)}
 }
@@ -129,7 +130,14 @@ export function deliveredJobPhaseTimes(job: RepairJob) {
  const office=phases.flatMap(p=>times.get(p)!.closed
   .filter(a=>!a.id.startsWith('tablet:')&&a.workedMinutes>0)
   .map(a=>({phase:p,assignment:a})))
+ const unresolved=phases.flatMap(p=>times.get(p)!.unresolvedOffice.map(assignment=>({phase:p,assignment})))
  const disputed=new Set<JobPhase['operatorAssignments'][number]>()
+ // A record already excluded in a different phase can still cast doubt on
+ // otherwise valid office time. Never resurrect disputed minutes indirectly.
+ for(const a of office){
+  if(unresolved.some(b=>a.phase!==b.phase&&a.assignment.operatorName.trim().toLowerCase()===b.assignment.operatorName.trim().toLowerCase()
+   &&assignmentOverlaps(a.assignment,b.assignment)))disputed.add(a.assignment)
+ }
  for(let i=0;i<office.length;i++){
   const a=office[i]
   for(let j=i+1;j<office.length;j++){
