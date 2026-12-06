@@ -58,7 +58,7 @@ describe('closed job margin', () => {
   job.materialActualCost = { amount: 100.02, at: '', note: '' }
   job.phases = [paidPhase(3661)]
   const result = closedJobMargin(job, [internal(28.36)])
-  expect(result).toMatchObject({ revenueCents: 50009, workedSeconds: 3661, marginCents: 37123 })
+  expect(result).toMatchObject({ revenueCents: 50009, workedSeconds: 3661, marginCents: 37123, laborRateEstimated: true })
   expect(result.hourlyRevenue).toBeCloseTo(491.76, 2)
  })
 
