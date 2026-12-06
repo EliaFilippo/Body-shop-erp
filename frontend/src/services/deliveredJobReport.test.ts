@@ -3,6 +3,7 @@ import { loadDatabase, saveDatabase } from './database'
 import { describe,expect,it } from 'vitest'
 import { deliveredJobReport } from './deliveredJobReport'
 import { closedJobMargin } from './closedJobMargin'
+import { prepareLiveJob } from './liveProduction'
 import { emptyData } from './erp'
 import { createEstimate,approveEstimateAndCreateJob } from './workflow'
 import type { JobPhase, PlannerOperator } from '../types'
@@ -52,6 +53,26 @@ const tabletWork = (id: string, operatorName: string, workedMinutes: number) => 
 const paidPhase = (seconds: number) => phase('a', { tabletWorkedSeconds: seconds, operatorAssignments: [tabletWork('a', 'A', seconds / 60)] })
 
 describe('closed job margin', () => {
+ it('never reuses the all-in tablet budget rate as a historical direct labor cost (#260)', () => {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.internalCostSettings = { internalHourlyRate: 0, minimumMarginPercent: 0, budgetMaterialsPercent: 20, budgetUseManualStructureRate: true, budgetManualStructureRate: 30 }
+  data.plannerSettings.operators = [internal(20)]
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  job.phases = [paidPhase(3600)]
+  const prepared = prepareLiveJob(data, { ...job, status: 'In lavorazione' })
+  // The persisted segment rate is the all-in budget burn rate, not payroll.
+  expect(prepared.operators).toEqual([{ id: 'a', name: 'A', rate: 50 }])
+  expect(closedJobMargin(job, data.plannerSettings.operators, undefined, undefined, true)).toMatchObject({
+   workedSeconds: 3600, laborCents: 2000, marginCents: 48000, laborRateEstimated: true,
+  })
+  // A later configuration change must not certify a historical direct cost.
+  data.plannerSettings.operators[0].hourlyCost = 25
+  expect(closedJobMargin(job, data.plannerSettings.operators, undefined, undefined, true)).toMatchObject({
+   laborCents: 2500, marginCents: 47500, laborRateEstimated: true,
+  })
+  expect(prepared.operators[0].rate).toBe(50)
+ })
  it('values recorded seconds at the operator’s hourly cost and returns integer cents', () => {
   const job = makeReportJob()
   job.taxableAmount = 500.09
