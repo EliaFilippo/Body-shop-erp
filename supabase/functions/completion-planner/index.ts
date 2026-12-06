@@ -1675,35 +1675,90 @@ function deliveredPhaseTime(phase) {
     byOfficeId.set(row.id, group);
   }
   let conflictingOffice = false;
+  const disputedOfficeRows = [];
   const officeAssignments = [...byOfficeId.values()].flatMap((group) => {
     const first = group[0];
     if (group.every((row) => row.operatorName === first.operatorName && row.startedAt === first.startedAt && row.endedAt === first.endedAt && row.workedMinutes === first.workedMinutes && row.activityStatus === first.activityStatus)) return [first];
     conflictingOffice = true;
+    disputedOfficeRows.push(...group);
     return [];
   });
   const sameName = (a, b) => a.operatorName.trim().toLowerCase() === b.operatorName.trim().toLowerCase();
   const overlapsTablet = (a) => (conflictingTablet ? tabletRows : tablet).filter((b) => sameName(a, b) && assignmentOverlaps(a, b));
   const exactMirror = (a, b) => !!a.endedAt && !!b.endedAt && valid(a.workedMinutes) && valid(b.workedMinutes) && a.workedMinutes === b.workedMinutes && Date.parse(a.startedAt) === Date.parse(b.startedAt) && Date.parse(a.endedAt) === Date.parse(b.endedAt);
-  const ambiguousOffice = officeAssignments.some((a) => {
+  const ambiguousOfficeRows = officeAssignments.filter((a) => {
     const overlaps = overlapsTablet(a);
     return overlaps.length > 0 && (overlaps.length !== 1 || !exactMirror(a, overlaps[0]));
   });
+  const ambiguousOffice = ambiguousOfficeRows.length > 0;
   const independentOffice = officeAssignments.filter((a) => overlapsTablet(a).length === 0);
-  const office = attributed ? independentOffice : [];
+  const disputedOfficeIds = /* @__PURE__ */ new Set();
+  for (const row of independentOffice) {
+    const start = Date.parse(row.startedAt);
+    const end = row.endedAt ? Date.parse(row.endedAt) : Infinity;
+    if (!Number.isFinite(start) || row.endedAt && (!Number.isFinite(end) || end < start || end === start && row.workedMinutes > 0) || [...disputedOfficeRows, ...ambiguousOfficeRows].some((other) => sameName(row, other) && assignmentOverlaps(row, other))) {
+      disputedOfficeIds.add(row.id);
+    }
+  }
+  for (let i = 0; i < independentOffice.length; i++) {
+    const a = independentOffice[i];
+    for (let j = i + 1; j < independentOffice.length; j++) {
+      const b = independentOffice[j];
+      if (sameName(a, b) && assignmentOverlaps(a, b)) {
+        disputedOfficeIds.add(a.id);
+        disputedOfficeIds.add(b.id);
+      }
+    }
+  }
+  const office = attributed ? independentOffice.filter((a) => !disputedOfficeIds.has(a.id)) : [];
   const closedOffice = office.filter((a) => a.endedAt && valid(a.workedMinutes));
   const closed = [...closedTablet, ...closedOffice];
   const workedSeconds = tabletTotal + closedOffice.reduce((sum, a) => sum + a.workedMinutes * 60, 0);
-  const allClosed = !conflictingTablet && !conflictingOffice && closed.length === tablet.length + office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice;
+  const allClosed = !conflictingTablet && !conflictingOffice && closed.length === tablet.length + office.length && !independentOffice.some(unresolvedAssignment) && !ambiguousOffice && disputedOfficeIds.size === 0;
+  const unresolvedOffice = [...disputedOfficeRows, ...ambiguousOfficeRows, ...independentOffice.filter((a) => disputedOfficeIds.has(a.id) || unresolvedAssignment(a))];
   return {
     closed,
     workedSeconds,
     manual: office.length > 0,
+    unresolvedOffice,
     timeComplete: allClosed && (signed || closed.length > 0),
     assignmentsComplete: allClosed && attributed && (signed || closed.length > 0)
   };
 }
+function deliveredJobPhaseTimes(job) {
+  const phases = deliveredWorkPhases(job);
+  const times = new Map(phases.map((p) => [p, deliveredPhaseTime(p)]));
+  const office = phases.flatMap((p) => times.get(p).closed.filter((a) => !a.id.startsWith("tablet:") && a.workedMinutes > 0).map((a) => ({ phase: p, assignment: a })));
+  const unresolved = phases.flatMap((p) => times.get(p).unresolvedOffice.map((assignment) => ({ phase: p, assignment })));
+  const disputed = /* @__PURE__ */ new Set();
+  for (const a of office) {
+    if (unresolved.some((b) => a.phase !== b.phase && a.assignment.operatorName.trim().toLowerCase() === b.assignment.operatorName.trim().toLowerCase() && assignmentOverlaps(a.assignment, b.assignment))) disputed.add(a.assignment);
+  }
+  for (let i = 0; i < office.length; i++) {
+    const a = office[i];
+    for (let j = i + 1; j < office.length; j++) {
+      const b = office[j];
+      if (a.phase !== b.phase && a.assignment.operatorName.trim().toLowerCase() === b.assignment.operatorName.trim().toLowerCase() && assignmentOverlaps(a.assignment, b.assignment)) {
+        disputed.add(a.assignment);
+        disputed.add(b.assignment);
+      }
+    }
+  }
+  for (const [phase, time] of times) {
+    const excluded = time.closed.filter((a) => disputed.has(a));
+    if (excluded.length) times.set(phase, {
+      ...time,
+      closed: time.closed.filter((a) => !disputed.has(a)),
+      workedSeconds: Math.max(0, time.workedSeconds - excluded.reduce((sum, a) => sum + a.workedMinutes * 60, 0)),
+      timeComplete: false,
+      assignmentsComplete: false
+    });
+  }
+  return times;
+}
 function deliveredJobReport(job) {
   const phases = deliveredWorkPhases(job);
+  const times = deliveredJobPhaseTimes(job);
   const groups = /* @__PURE__ */ new Map();
   for (const phase of phases) {
     const key2 = phase.sharedTimeKey || phase.id;
@@ -1711,7 +1766,7 @@ function deliveredJobReport(job) {
     item.label = [item.label, phaseDisplayName(phase.name)].filter(Boolean).join(" / ");
     item.plannedMinutes += valid(phase.estimatedMinutes) ? phase.estimatedMinutes : 0;
     if (phase.sharedTimeKey && valid(phase.sharedTimeMinutes)) item.allowance = Math.max(item.allowance, phase.sharedTimeMinutes);
-    const time = deliveredPhaseTime(phase);
+    const time = times.get(phase);
     item.workedSeconds += time.workedSeconds;
     item.manual ||= time.manual;
     if (!time.timeComplete) item.missing++;
@@ -1741,8 +1796,8 @@ function operatorHourlyCost(operator) {
   const rate = operator.costMode === "external-extra" ? operator.externalHourlyCost ?? operator.hourlyCost : operator.hourlyCost;
   return knownAmount(rate) && rate > 0 ? rate : null;
 }
-function recordedPhaseLabor(phase, operators) {
-  const { closed, assignmentsComplete } = deliveredPhaseTime(phase);
+function recordedPhaseLabor(phase, operators, time = deliveredPhaseTime(phase)) {
+  const { closed, assignmentsComplete } = time;
   const workers = closed.filter((assignment) => assignment.workedMinutes > 0).map((assignment) => {
     const name = assignment.operatorName.trim();
     const byId = operators.find((operator2) => assignment.id === "tablet:" + operator2.id);
@@ -1792,9 +1847,11 @@ function closedJobMargin(job, operators, recordedMaterials, recordedParts, final
   const workers = /* @__PURE__ */ new Map();
   let laborComplete = complete;
   const phasesWithoutTime = /* @__PURE__ */ new Set();
+  const phaseTimes = deliveredJobPhaseTimes(job);
   for (const phase of deliveredWorkPhases(job)) {
-    if (!deliveredPhaseTime(phase).timeComplete) phasesWithoutTime.add(phase.name);
-    const labor = recordedPhaseLabor(phase, operators);
+    const time = phaseTimes.get(phase);
+    if (!time.timeComplete) phasesWithoutTime.add(phase.name);
+    const labor = recordedPhaseLabor(phase, operators, time);
     if (!labor.complete) laborComplete = false;
     for (const worker of labor.workers) {
       const total = workers.get(worker.id);
@@ -1808,6 +1865,7 @@ function closedJobMargin(job, operators, recordedMaterials, recordedParts, final
     seconds,
     costCents: rate === null ? null : cents(seconds / 3600 * rate)
   }));
+  const laborRateEstimated = operatorLabor.some((worker) => worker.seconds > 0 && worker.costCents !== null);
   const availableLaborCents = operatorLabor.reduce((sum, worker) => sum + (worker.costCents ?? 0), 0);
   const laborCents = laborComplete ? availableLaborCents : null;
   const materialCost = materials.actualMaterials ?? recordedMaterials ?? (!finalized && job.lines.length > 0 ? materials.estimatedMaterials : void 0);
@@ -1822,6 +1880,7 @@ function closedJobMargin(job, operators, recordedMaterials, recordedParts, final
     hourlyRevenue,
     marginCents,
     laborComplete,
+    laborRateEstimated,
     operatorLabor,
     materialsToConfirm,
     materialCents,
@@ -1891,6 +1950,7 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     const provisional = materials.actualMaterials === null && costs?.materials === void 0 || partsEstimated || other.estimated;
     const netBeforeLabor = Number.isFinite(job.taxableAmount) && partsCents !== null && (!finalized || !partsEstimated) && materialCost !== void 0 && Number.isFinite(materialCost) && other.cents !== null ? cents2(job.taxableAmount) - partsCents - cents2(materialCost) - other.cents : null;
     const phases = deliveredWorkPhases(job);
+    const phaseTimes = deliveredJobPhaseTimes(job);
     const sharedCounts = /* @__PURE__ */ new Map();
     for (const phase of phases) {
       if (phase.sharedTimeKey && !phase.notRequired) sharedCounts.set(phase.sharedTimeKey, (sharedCounts.get(phase.sharedTimeKey) ?? 0) + 1);
@@ -1904,7 +1964,7 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     phases.forEach((phase, index) => {
       const date = phase.status === "Completata" ? dayOf(phase.completedAt || phase.endedAt) : void 0;
       if (!date || date > today || deliveryDate && date > deliveryDate) return;
-      const labor = recordedPhaseLabor(phase, settings.operators);
+      const labor = recordedPhaseLabor(phase, settings.operators, phaseTimes.get(phase));
       const laborCents = labor.complete ? cents2(labor.workers.reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0)) : null;
       const marginCents = netBeforeLabor !== null && laborCents !== null ? Math.round(totalWeight > 0 ? netBeforeLabor * weights[index] / totalWeight : 0) - laborCents : null;
       const producedCents = phase.completedByName === "Ufficio \xB7 Consegna" || totalWeight === 0 ? 0 : Math.min(revenueCents - creditedRevenue, Math.round(revenueCents * weights[index] / totalWeight));
@@ -1912,13 +1972,13 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
       creditedMargin += marginCents ?? 0;
       const internalLaborCents = marginCents === null ? 0 : cents2(labor.workers.filter((worker) => internalIds.has(worker.id)).reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0));
       creditedInternalLabor += internalLaborCents;
-      production.push({ date, marginCents, provisional: provisional || !finalized, internalLaborCents, producedCents });
+      production.push({ date, marginCents, provisional: provisional || !finalized || labor.workers.some((worker) => worker.rate !== null), internalLaborCents, producedCents });
     });
     if (accountingDate && accountingDate <= today) {
       const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, finalized);
       const marginCents = closed.marginCents === null || other.cents === null ? null : closed.marginCents - other.cents - creditedMargin;
       const internalLaborCents = marginCents === null ? 0 : closed.operatorLabor.filter((worker) => internalIds.has(worker.id)).reduce((sum, worker) => sum + (worker.costCents ?? 0), 0) - creditedInternalLabor;
-      production.push({ date: accountingDate, marginCents, provisional, internalLaborCents, producedCents: revenueCents - creditedRevenue });
+      production.push({ date: accountingDate, marginCents, provisional: provisional || closed.laborRateEstimated, internalLaborCents, producedCents: revenueCents - creditedRevenue });
     }
   }
   const federica = operators.filter((operator) => operator.name.trim().toLowerCase() === "federica");
@@ -1969,7 +2029,7 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     const offVehicleTimeIncomplete = expenses.some((entry) => entry.seconds === null);
     const offVehicleCostIncomplete = expenses.some((entry) => entry.costCents === null);
     const incomplete = recognized.some((entry) => entry.marginCents === null) || offVehicleCostIncomplete;
-    const provisional = recognized.some((entry) => entry.marginCents !== null && entry.provisional);
+    const provisional = recognized.some((entry) => entry.marginCents !== null && entry.provisional) || expenses.some((entry) => entry.seconds !== null && entry.seconds > 0 && entry.costCents !== null);
     const hasMargin = !incomplete || recognized.some((entry) => entry.marginCents !== null) || offVehicleCostCents > 0;
     const invoiced = billed.reduce((sum, entry) => includes(entry.date) ? sum + entry.amount : sum, 0);
     const target = cents2(goal) / 100;

@@ -254,11 +254,15 @@ it('includes a vehicle delivered from its vehicle record and shows the margin on
   const table = within(screen.getByRole('table', { name: 'Margini a consuntivo delle commesse consegnate' }))
   expect(table.getByText('10/11/2026')).toBeVisible()
   expect(table.getByText(/374,16/)).toBeVisible()
+  expect(table.getByText('Stima · tariffe storiche da verificare')).toBeVisible()
   expect(table.queryByText(/Materiali da confermare/)).not.toBeInTheDocument()
   expect(screen.getByText(/Margine complessivo su/)).toBeVisible()
   fireEvent.click(table.getByRole('button', { name: 'Guadagno alla consegna AB123CD' }))
   const summary = within(screen.getByRole('heading', { name: 'Guadagno alla consegna · AB123CD' }).closest('.modal')!)
   expect(summary.getByText(/374,16/)).toBeVisible()
+  expect(summary.getByText('Margine provvisorio')).toBeVisible()
+  expect(summary.getByText('Costo operatori a tariffa attuale (stima)')).toBeVisible()
+  expect(summary.queryByText('Margine a consuntivo')).not.toBeInTheDocument()
 })
 
 it('shows recorded work and the ready vehicle status after the last production phase', () => {
@@ -312,7 +316,35 @@ it('shows the margin in the open planner detail after the vehicle and job are de
   const detail = within(screen.getByRole('heading', { name: 'Dettaglio pianificazione vettura' }).closest('.modal')!)
   expect(detail.getByText('COMM-00001', { exact: true })).toBeVisible()
   expect(detail.getByRole('heading', { name: 'Guadagno alla consegna' })).toBeVisible()
-  expect(detail.getByText('Margine a consuntivo').nextElementSibling).toHaveTextContent('380,00')
-  expect(detail.getByText('Costo operatori').nextElementSibling).toHaveTextContent('20,00')
+  expect(detail.getByText('Margine provvisorio').nextElementSibling).toHaveTextContent('380,00')
+  expect(detail.getByText('Costo operatori a tariffa attuale (stima)').nextElementSibling).toHaveTextContent('20,00')
 
+})
+
+it('keeps archived job contributions incomplete when the recorded direct expense is unavailable (#260)', () => {
+  const data = makeData()
+  data.vehicles = []
+  data.plannerSettings.operators[0].hourlyCost = 20
+  const job = data.jobs![0]
+  job.status = 'Consegnata'
+  job.deliveredAt = '2026-11-11T10:00:00Z'
+  job.taxableAmount = 500
+  job.materialActualCost = { amount: 100, at: '', note: '' }
+  job.lines = [{ id: 'outside', description: 'Servizio esterno', category: 'altre',
+    quantity: 1, unitPrice: 100, discount: 0, taxableAmount: 100, vatRate: 22,
+    vatAmount: 22, total: 122, budgetDirectUnitCost: 60 }]
+  job.phases = [{ ...job.phases[0], status: 'Completata', tabletWorkedSeconds: 3600,
+    operatorAssignments: [{ id: 'tablet:op-1', operatorName: 'Operatore Uno',
+      startedAt: '2026-11-11T08:00:00Z', endedAt: '2026-11-11T09:00:00Z',
+      workedMinutes: 60, activityStatus: 'Concluso' }],
+  }]
+  render(<VehicleMarginsPanel data={data} monthKey="2026-11" />)
+  fireEvent.click(screen.getByText('Margini a consuntivo per vettura'))
+  const table = within(screen.getByRole('table', { name: 'Margini a consuntivo delle commesse consegnate' }))
+  expect(table.getByText('Consuntivo da completare')).toBeVisible()
+  expect(table.queryByText(/380,00/)).not.toBeInTheDocument()
+  fireEvent.click(table.getByRole('button', { name: 'Guadagno alla consegna AB123CD' }))
+  const summary = within(screen.getByRole('heading', { name: 'Guadagno alla consegna · AB123CD' }).closest('.modal')!)
+  expect(summary.getByText('Margine provvisorio').nextElementSibling).toHaveTextContent('Da completare')
+  expect(summary.getByText('Altri costi diretti').nextElementSibling).toHaveTextContent('Da completare')
 })
