@@ -383,3 +383,22 @@ describe('cross-phase office history (#260)', () => {
   expect(closedJobMargin(job, [internal(30)])).toMatchObject({ laborComplete: true, laborCents: 3000 })
  })
 })
+
+describe('cross-phase unresolved office records (#260)', () => {
+ it('withholds otherwise valid office time overlapping an already disputed record in another phase', () => {
+  const job = makeReportJob()
+  job.materialActualCost = { amount: 0, at: '', note: '' }
+  const first = { ...tabletWork('a', 'A', 30), id: 'office-first', startedAt: '2026-10-26T08:00:00Z', endedAt: '2026-10-26T09:00:00Z' }
+  const overlap = { ...first, id: 'office-overlap', startedAt: '2026-10-26T08:30:00Z', endedAt: '2026-10-26T09:30:00Z' }
+  const independent = { ...first, id: 'office-independent', startedAt: '2026-10-26T09:00:00Z', endedAt: '2026-10-26T10:00:00Z' }
+  const separate = { ...first, id: 'office-separate', startedAt: '2026-10-26T10:00:00Z', endedAt: '2026-10-26T11:00:00Z' }
+  const colleague = { ...independent, id: 'office-colleague', operatorName: 'B' }
+  job.phases = [phase('first', { operatorAssignments: [first, overlap] }), phase('second', { operatorAssignments: [independent, separate, colleague] })]
+  const before = JSON.stringify(job)
+  expect(deliveredJobReport(job)).toMatchObject({ complete: false, missing: 2, workedSeconds: 3600 })
+  expect(closedJobMargin(job, [internal(30), { ...internal(40), id: 'b', name: 'B' }])).toMatchObject({
+   laborComplete: false, laborCents: null, marginCents: null, availableLaborCents: 3500,
+  })
+  expect(JSON.stringify(job)).toBe(before)
+ })
+})
