@@ -1,6 +1,8 @@
 \set ON_ERROR_STOP on
 \ir ../migrations/20261110074500_finish_timers_on_vehicle_delivery.sql
 \ir ../migrations/20261122090000_tablet_job_closure.sql
+\ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
+\ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
 
 begin;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000001';
@@ -68,4 +70,45 @@ begin
   or exists(select 1 from jsonb_array_elements(feed->'program') j where j->>'jobId'='j1')
  then raise exception 'Delivered job reappeared after synchronization'; end if;
 end $$;
+
+-- A stale tablet must not restart a prepared job after the linked vehicle disappears.
+-- This deliberately retains the job and its history, just as a deleted vehicle can.
+update erp_snapshots set revision=revision+1,
+ payload=jsonb_set(jsonb_set(payload,'{jobs,0,status}','"In lavorazione"'),'{jobs,0,vehicleId}','"missing-car"')
+ where company_id='10000000-0000-0000-0000-000000000001';
+set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
+do $
+declare tenant constant uuid := '10000000-0000-0000-0000-000000000001';
+ was_manual boolean;
+ previous_history jsonb;
+begin
+ select jsonb_agg(to_jsonb(s) order by s.id) into previous_history
+ from production_live_segments s where company_id=tenant and job_id='j1';
+ foreach was_manual in array array[false,true] loop
+  begin
+   insert into production_live_segments(user_id,company_id,job_id,operator_id,ordinary_schedule,rate,started_at,manual_start)
+   values('00000000-0000-0000-0000-000000000002',tenant,'j1','a','{}',50,clock_timestamp(),was_manual);
+   raise exception 'Orphan job accepted a timer (manual=%)',was_manual;
+  exception when raise_exception then
+   if sqlerrm<>'La commessa è chiusa o non disponibile.' then raise; end if;
+  end;
+ end loop;
+ if (select jsonb_agg(to_jsonb(s) order by s.id) from production_live_segments s
+     where company_id=tenant and job_id='j1') is distinct from previous_history
+ then raise exception 'Rejected orphan Start changed history'; end if;
+end $;
+reset role;
 rollback;
+-- Verify migration rollback and reinstallation preserve the trigger and ownership.
+\ir ../rollback/20261207224500_guard_orphan_vehicle_start.sql
+do $begin
+ if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
+   pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))<>0 then
+  raise exception 'Orphan guard rollback failed'; end if;
+end $;
+\ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
+do $begin
+ if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
+   pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))=0 then
+  raise exception 'Orphan guard reinstallation failed'; end if;
+end $;
