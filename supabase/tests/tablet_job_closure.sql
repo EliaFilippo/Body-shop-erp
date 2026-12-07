@@ -77,7 +77,7 @@ update erp_snapshots set revision=revision+1,
  payload=jsonb_set(jsonb_set(payload,'{jobs,0,status}','"In lavorazione"'),'{jobs,0,vehicleId}','"missing-car"')
  where company_id='10000000-0000-0000-0000-000000000001';
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
-do $
+do $orphan_test$
 declare tenant constant uuid := '10000000-0000-0000-0000-000000000001';
  was_manual boolean;
  previous_history jsonb;
@@ -96,19 +96,19 @@ begin
  if (select jsonb_agg(to_jsonb(s) order by s.id) from production_live_segments s
      where company_id=tenant and job_id='j1') is distinct from previous_history
  then raise exception 'Rejected orphan Start changed history'; end if;
-end $;
+end $orphan_test$;
 reset role;
 rollback;
 -- Verify migration rollback and reinstallation preserve the trigger and ownership.
 \ir ../rollback/20261207224500_guard_orphan_vehicle_start.sql
-do $begin
+do $orphan_test$begin
  if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
    pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))<>0 then
   raise exception 'Orphan guard rollback failed'; end if;
-end $;
+end $orphan_test$;
 \ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
-do $begin
+do $orphan_test$begin
  if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
    pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))=0 then
   raise exception 'Orphan guard reinstallation failed'; end if;
-end $;
+end $orphan_test$;
