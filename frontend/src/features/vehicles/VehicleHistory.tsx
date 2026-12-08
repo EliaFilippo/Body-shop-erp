@@ -2,6 +2,7 @@ import type { VehicleWork } from '../../services/productionPlanningState'
 import { useState, type ReactNode } from 'react'
 import type { ErpData, Vehicle, VehicleStatus } from '../../types'
 import { normalizePlate } from '../../services/erp'
+import { vehicleReadyForInvoice } from '../../services/finance'
 import { isVehicleDeliveredStatus } from '../../services/vehicleStatuses'
 import { indexVehicleJobs, isArchivedVehicle } from '../../services/vehicleArchive'
 import { VehicleWorkDetails } from './ArchivedVehicleDetails'
@@ -24,29 +25,36 @@ export function VehicleHistory({ data, query, renderActions, renderStatus, vehic
   renderStatus: (vehicle: Vehicle, fallback?: VehicleStatus) => ReactNode
 }) {
   const [month, setMonth] = useState('')
+  const [onlyUnbilled, setOnlyUnbilled] = useState(false)
   const [selectedId, setSelectedId] = useState<string>()
   const customers = new Map(data.customers.map(customer => [customer.id, customer.name]))
   const jobsFor = indexVehicleJobs(data.jobs ?? [])
 
   const search = query.trim().toLocaleLowerCase('it')
   const searchPlate = normalizePlate(search)
-  const rows = data.vehicles.flatMap(vehicle => {
+  const invoicedVehicleIds = new Set(data.invoices.flatMap(invoice => [
+    invoice.vehicleId, ...invoice.lines.map(line => line.vehicleId),
+  ]))
+  const archivedRows = data.vehicles.flatMap(vehicle => {
     const jobs = jobsFor(vehicle)
     if (!isArchivedVehicle(data.plannerSettings, vehicle, jobs)) return []
     const markedDelivered = isVehicleDeliveredStatus(data.plannerSettings, vehicle.status)
     const deliveredJobs = jobs.filter(job => job.status === 'Consegnata')
     const job = deliveredJobs[0] ?? jobs.find(job => job.status !== 'Annullata')
     const customer = customers.get(vehicle.customerId) ?? ''
-    if (search && !(searchPlate && normalizePlate(vehicle.plate).includes(searchPlate))
-      && !`${customer} ${vehicle.make} ${vehicle.model} ${jobs.map(job => job.number).join(' ')}`.toLocaleLowerCase('it').includes(search)) return []
     const statusDay = (vehicle.statusHistory ?? [])
       .filter(change => isVehicleDeliveredStatus(data.plannerSettings, change.to))
       .map(change => dateInRome(change.at)).sort().at(-1)
     const day = dateInRome(vehicle.deliveredAt)
       || dateInRome(deliveredJobs[0]?.deliveredAt) || statusDay || ''
-    return [{ vehicle, customer, day, markedDelivered, jobNumber: job?.number }]
+    const matchesSearch = !search || Boolean(searchPlate && normalizePlate(vehicle.plate).includes(searchPlate))
+      || `${customer} ${vehicle.make} ${vehicle.model} ${jobs.map(job => job.number).join(' ')}`.toLocaleLowerCase('it').includes(search)
+    return [{ vehicle, customer, day, markedDelivered, jobNumber: job?.number, matchesSearch }]
   }).sort((a, b) => b.day.localeCompare(a.day) || a.vehicle.plate.localeCompare(b.vehicle.plate, 'it'))
 
+  const unbilledRows = archivedRows.filter(({ vehicle }) => vehicleReadyForInvoice(data, vehicle)
+    && vehicle.billingStatus !== 'Fatturata' && !vehicle.invoiceId && !invoicedVehicleIds.has(vehicle.id))
+  const rows = onlyUnbilled ? unbilledRows : archivedRows.filter(row => row.matchesSearch)
   const groups = new Map<string, typeof rows>()
   for (const row of rows) {
     const key = row.day.slice(0, 7) || 'undated'
@@ -55,18 +63,26 @@ export function VehicleHistory({ data, query, renderActions, renderStatus, vehic
     groups.set(key, group)
   }
   const selected = rows.find(row => row.vehicle.id === selectedId)
-  const selectedMonth = groups.has(month) ? month : ''
+  const selectedMonth = !onlyUnbilled && groups.has(month) ? month : ''
   const labelForMonth = (key: string) => key === 'undated' ? 'Data di consegna non registrata' : monthName.format(new Date(`${key}-01T12:00:00Z`))
 
   return <section className="panel table-panel">
     <div className="panel-head">
-      <h3>Vetture consegnate</h3>
-      <select aria-label="Mese di consegna" value={selectedMonth} onChange={event => setMonth(event.target.value)}>
+      <h3>{onlyUnbilled ? 'Vetture da fatturare' : 'Vetture consegnate'}</h3>
+      <div className="row-actions">
+        <button type="button" aria-pressed={onlyUnbilled} onClick={() => setOnlyUnbilled(value => !value)}
+          disabled={!onlyUnbilled && unbilledRows.length === 0}
+          style={unbilledRows.length ? { background: '#166534', borderColor: '#15803d', color: '#fff' } : undefined}>
+          {unbilledRows.length ? `Ci sono vetture da fatturare (${unbilledRows.length})` : 'Nessuna vettura da fatturare'}
+        </button>
+        {onlyUnbilled && <button type="button" onClick={() => setOnlyUnbilled(false)}>Mostra tutte</button>}
+      </div>
+      {!onlyUnbilled && <select aria-label="Mese di consegna" value={selectedMonth} onChange={event => setMonth(event.target.value)}>
         <option value="">Tutti i mesi</option>
         {[...groups.keys()].map(key => <option key={key} value={key}>{labelForMonth(key)}</option>)}
-      </select>
+      </select>}
     </div>
-    {!groups.size && <p>Nessuna vettura consegnata trovata.</p>}
+    {!groups.size && <p>{onlyUnbilled ? 'Nessuna vettura da fatturare.' : 'Nessuna vettura consegnata trovata.'}</p>}
     {[...groups].filter(([key]) => !selectedMonth || key === selectedMonth).map(([key, group]) =>
       <section className="vehicle-history-month" key={key} aria-labelledby={`vehicle-history-${key}`}>
         <div className="panel-head">
