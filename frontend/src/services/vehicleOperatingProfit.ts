@@ -1,13 +1,15 @@
 import type { PlannerSettings, RepairJob, Vehicle } from '../types'
 import { closedJobMargin, jobOtherDirectCost } from './closedJobMargin'
 import { quoteStructureRate } from './quoteHourBudget'
+import { isVehicleStatusSemantic } from './vehicleStatuses'
 import { finalizedJobCosts } from './finalizedJobCosts'
 
 const cents = (n: number) => Math.round((n + Number.EPSILON) * 100)
 /** Operating result before company taxes; overhead is allocated, never claimed as an actual tax-net profit. */
 export function vehicleOperatingProfit(vehicle: Vehicle, job: RepairJob, jobs: RepairJob[], settings: PlannerSettings) {
   const {finalized,date,costs} = finalizedJobCosts(job,vehicle,jobs,settings)
-  const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, finalized)
+  const delivered = job.status === 'Consegnata' || (finalized && isVehicleStatusSemantic(settings, vehicle.status, 'delivered') && jobs.filter(item => item.vehicleId === vehicle.id).length === 1)
+  const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, finalized, delivered)
   const structure = quoteStructureRate(settings, date?.slice(0, 7))
   const overheadCents = !structure.error && closed.complete ? cents(closed.workedSeconds / 3600 * structure.rate) : null
   const { cents: otherCents, estimated: otherEstimated } = jobOtherDirectCost(job, costs?.other, finalized)

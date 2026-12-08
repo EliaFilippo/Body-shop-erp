@@ -1839,20 +1839,24 @@ function jobOtherDirectCost(job, recorded, finalized) {
     estimated: directLines.length > 0
   };
 }
-function closedJobMargin(job, operators, recordedMaterials, recordedParts, finalized = false) {
+function closedJobMargin(job, operators, recordedMaterials, recordedParts, finalized = false, delivered = false) {
   const { complete, workedSeconds, materials } = deliveredJobReport(job);
   const revenueCents = knownAmount(job.taxableAmount) ? cents(job.taxableAmount) : null;
   const hourlyRevenue = complete && workedSeconds > 0 && revenueCents !== null ? revenueCents / 100 * 3600 / workedSeconds : null;
   const { partsCents, availablePartsCents, partsEstimated } = closedJobPartsCost(job, recordedParts);
   const workers = /* @__PURE__ */ new Map();
   let laborComplete = complete;
+  let onlyBlankPhasesMissing = true;
   const phasesWithoutTime = /* @__PURE__ */ new Set();
   const phaseTimes = deliveredJobPhaseTimes(job);
   for (const phase of deliveredWorkPhases(job)) {
     const time = phaseTimes.get(phase);
     if (!time.timeComplete) phasesWithoutTime.add(phase.name);
     const labor = recordedPhaseLabor(phase, operators, time);
-    if (!labor.complete) laborComplete = false;
+    if (!labor.complete) {
+      laborComplete = false;
+      if (time.workedSeconds !== 0 || phase.tabletWorkedSeconds !== void 0 || (phase.operatorAssignments ?? []).length !== 0) onlyBlankPhasesMissing = false;
+    }
     for (const worker of labor.workers) {
       const total = workers.get(worker.id);
       if (total) total.seconds += worker.seconds;
@@ -1867,7 +1871,7 @@ function closedJobMargin(job, operators, recordedMaterials, recordedParts, final
   }));
   const laborRateEstimated = operatorLabor.some((worker) => worker.seconds > 0 && worker.costCents !== null);
   const availableLaborCents = operatorLabor.reduce((sum, worker) => sum + (worker.costCents ?? 0), 0);
-  const laborCents = laborComplete ? availableLaborCents : null;
+  const laborCents = laborComplete || delivered && onlyBlankPhasesMissing && operatorLabor.some((worker) => worker.seconds > 0) && operatorLabor.every((worker) => worker.costCents !== null) ? availableLaborCents : null;
   const materialCost = materials.actualMaterials ?? recordedMaterials ?? (!finalized && job.lines.length > 0 ? materials.estimatedMaterials : void 0);
   const materialCents = knownAmount(materialCost) ? cents(materialCost) : null;
   const materialsToConfirm = materials.actualMaterials === null && recordedMaterials === void 0 && materialCents !== null;
@@ -1944,6 +1948,16 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     const accountingDate = deliveryDate ?? (finalized ? closure.date : void 0);
     const materials = calculateJobMaterialMargin(job);
     const costs = closure.costs;
+    if (deliveryDate) {
+      if (deliveryDate <= today) {
+        const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, true, true);
+        const other2 = jobOtherDirectCost(job, costs?.other, true);
+        const marginCents = closed.marginCents === null || other2.cents === null ? null : closed.marginCents - other2.cents;
+        const internalLaborCents = marginCents === null ? 0 : closed.operatorLabor.filter((worker) => internalIds.has(worker.id)).reduce((sum, worker) => sum + (worker.costCents ?? 0), 0);
+        production.push({ date: deliveryDate, marginCents, provisional: !closed.laborComplete || closed.laborRateEstimated || closed.materialsToConfirm || closed.partsEstimated || other2.estimated, internalLaborCents, producedCents: Number.isFinite(job.taxableAmount) ? cents2(job.taxableAmount) : 0 });
+      }
+      continue;
+    }
     const materialCost = materials.actualMaterials ?? costs?.materials ?? (finalized ? void 0 : materials.estimatedMaterials);
     const { partsCents, partsEstimated } = closedJobPartsCost(job, costs?.parts);
     const other = jobOtherDirectCost(job, costs?.other, finalized);
@@ -1963,7 +1977,7 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     const revenueCents = Number.isFinite(job.taxableAmount) ? cents2(job.taxableAmount) : 0;
     phases.forEach((phase, index) => {
       const date = phase.status === "Completata" ? dayOf(phase.completedAt || phase.endedAt) : void 0;
-      if (!date || date > today || deliveryDate && date > deliveryDate) return;
+      if (!date || date > today) return;
       const labor = recordedPhaseLabor(phase, settings.operators, phaseTimes.get(phase));
       const laborCents = labor.complete ? cents2(labor.workers.reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0)) : null;
       const marginCents = netBeforeLabor !== null && laborCents !== null ? Math.round(totalWeight > 0 ? netBeforeLabor * weights[index] / totalWeight : 0) - laborCents : null;
