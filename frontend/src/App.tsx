@@ -1260,6 +1260,33 @@ function App() {
       {(completion.pending||completion.error||displayData!==data)&&<p role="status" style={{margin:'8px 24px'}}>{completion.error|| (completion.pending?'Ricalcolo del piano dopo completamento fase…':`Piano aggiornato alle ${new Date(completion.plan!.generatedAt).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome'})} · consegne previste aggiornate`)}</p>}
       <Suspense fallback={<p role="status">Apertura schermata…</p>}><div className="content">
             {cloudConfig && cloudSession && cloudMembership && cloudMembership.role !== 'production' && <ProductionControlPanel connection={{ config: cloudConfig, session: cloudSession, companyId: cloudMembership.companyId }} />}
+        {view === 'dashboard' && (!cloudMembership || ['owner', 'office'].includes(cloudMembership.role)) &&
+          <section className="panel" aria-label="Operatori della panoramica operativa">
+            <h2>Operatori</h2>
+            <div className="row-actions">
+              {data.plannerSettings.operators.filter(operator => operator.active).map(operator => {
+                const today = toRomePlanningClock(new Date().toISOString()).slice(0, 10)
+                const artisan = operator.artisanHistory?.filter(change => change.from <= today).at(-1)?.artisan ?? false
+                return <div key={operator.id}>
+                  <strong>{operator.name}</strong>{' '}
+                  <button type="button" aria-label={`Artigiano · ${operator.name}`} aria-pressed={artisan}
+                    className={artisan ? 'primary' : 'secondary'} onClick={() => {
+                      setData(current => ({
+                        ...current,
+                        plannerSettings: {
+                          ...current.plannerSettings,
+                          operators: current.plannerSettings.operators.map(item => item.id === operator.id ? {
+                            ...item,
+                            artisanHistory: [...(item.artisanHistory ?? []).filter(change => change.from !== today),
+                              { from: today, artisan: !artisan }].sort((a, b) => a.from.localeCompare(b.from)),
+                          } : item),
+                        },
+                      }))
+                    }}>Artigiano</button>
+                </div>
+              })}
+            </div>
+          </section>}
         {view === 'dashboard' && <Dashboard efficiencyConnection={cloudConfig && cloudSession && cloudMembership && cloudReady ? { config: cloudConfig, session: cloudSession, companyId: cloudMembership.companyId } : undefined} data={displayData} vehicleWork={vehicleWork} setView={setView} onNewVehicle={() => {
           if (data.customers.length) setModal({ type: 'vehicle' })
           else {
