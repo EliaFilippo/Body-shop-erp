@@ -23,3 +23,59 @@ export function setRibaInvoiceReference(data:ErpData,batchId:string,vehicleId:st
  if(number.trim())references.push({vehicleId,number:number.trim()})
  return {...data,ribaBatches:data.ribaBatches.map(b=>b.id===batchId?{...b,invoiceReferences:references,updatedAt:new Date().toISOString()}:b)}
 }
+
+/** Amounts in integer cents. Caricate means open batches (not settled);
+ * advance is the actual amount advanced, maturity the remaining face amount.
+ * Allocation rows are authoritative for billed amounts; vehicle links only
+ * supply detail, and pending links cover amounts not yet billed. */
+export function ribaOverview(data: ErpData) {
+ type Transfer={id:string;number:string;dueDate:string;amount:number}
+ type Row={customerId:string;pending:number;loaded:number;advanced:number;maturity:number;transfers:number;transferRows:Transfer[];nextDue:string}
+ const rows=new Map<string,Row>()
+ const row=(id:string)=>{let r=rows.get(id);if(!r){r={customerId:id,pending:0,loaded:0,advanced:0,maturity:0,transfers:0,transferRows:[],nextDue:''};rows.set(id,r)}return r}
+ const cents=(n:number)=>Math.round(n*100)
+ const due=(r:Row,date:string)=>{if(date&&(!r.nextDue||date<r.nextDue))r.nextDue=date}
+ const invoiceById=new Map(data.invoices.map(i=>[i.id,i]))
+ const vehicleById=new Map(data.vehicles.map(v=>[v.id,v]))
+ const customerIds=new Set(data.customers.map(c=>c.id))
+ const customerKey=(id:string|undefined)=>id&&customerIds.has(id)?id:''
+ for(const o of ribaVehicleOptions(data)){
+  const invoice=o.invoiceId?invoiceById.get(o.invoiceId):undefined
+  if(o.invoiceId&&(!invoice||invoice.paymentMethod!=='R.I.B.A.'||invoice.documentStatus==='bozza'))continue
+  const r=row(customerKey(invoice?.customerId??vehicleById.get(o.vehicleId)?.customerId))
+  r.pending+=cents(o.amount)
+  if(invoice)due(r,invoice.dueDate)
+ }
+ for(const i of data.invoices){
+  if(i.paymentMethod!=='Bonifico'||i.documentStatus==='bozza'||['Incassata','Stornata','Insoluta','Contestata'].includes(i.status))continue
+  const amount=Math.max(0,cents(i.total)-cents(i.collectedAmount)-cents(i.ribaAllocatedAmount))
+  if(!amount)continue
+  const r=row(customerKey(i.customerId))
+  r.transfers+=amount;r.transferRows.push({id:i.id,number:i.number,dueDate:i.dueDate,amount});due(r,i.dueDate)
+ }
+ for(const b of data.ribaBatches){
+  if(b.status!=='Presentata'&&b.status!=='Anticipata')continue
+  const amounts=new Map<string,number>()
+  const add=(id:string|undefined,n:number)=>{const key=customerKey(id);amounts.set(key,(amounts.get(key)??0)+cents(n))}
+  for(const a of b.allocations)add(invoiceById.get(a.invoiceId)?.customerId,a.amount)
+  for(const l of b.pendingVehicleLinks??[])add(vehicleById.get(l.vehicleId)?.customerId,l.amount)
+  const total=cents(b.total)
+  const accounted=[...amounts.values()].reduce((s,n)=>s+n,0)
+  // Reconcile legacy batches without reconstructible links, never duplicate them.
+  if(accounted>total||accounted<0){amounts.clear();amounts.set('',total)}
+  else if(accounted<total)amounts.set('',(amounts.get('')??0)+total-accounted)
+  const advance=Math.max(0,Math.min(total,cents(b.advancedAmount)))
+  let cumulative=0,assigned=0
+  for(const [id,n] of amounts){
+   cumulative+=n
+   const next=total>0?Math.round(advance*cumulative/total):0
+   const part=next-assigned;assigned=next
+   const r=row(id);r.loaded+=n;r.advanced+=part;r.maturity+=n-part;due(r,b.collectionDate||b.dueDate)
+  }
+ }
+ const customers=[...rows.values()].sort((a,b)=>(a.nextDue||'9999').localeCompare(b.nextDue||'9999')||
+  (data.customers.find(c=>c.id===a.customerId)?.name??'').localeCompare(data.customers.find(c=>c.id===b.customerId)?.name??''))
+ for(const r of customers)r.transferRows.sort((a,b)=>a.dueDate.localeCompare(b.dueDate))
+ const totals=customers.reduce((s,r)=>({pending:s.pending+r.pending,loaded:s.loaded+r.loaded,advanced:s.advanced+r.advanced,maturity:s.maturity+r.maturity,transfers:s.transfers+r.transfers}),{pending:0,loaded:0,advanced:0,maturity:0,transfers:0})
+ return {customers,totals}
+}
