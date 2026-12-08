@@ -328,6 +328,7 @@ export interface PlannerOperator {
   preferredDuties?: string[]
   weeklySchedule?: WeeklyWorkDaySchedule[]
   isOwner?: boolean
+  artisanHistory?: { from: string; artisan: boolean }[]
   costMode?: 'included-in-overhead' | 'external-extra'
   /** Configurable real hourly cost for individual productivity analysis. */
   hourlyCost?: number

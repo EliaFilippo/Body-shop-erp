@@ -13,7 +13,7 @@ export interface LiveClock {
   tasks?: { id: string; description: string; panel?: string; quantity: number }[];
 }
 export interface LivePhase { manualWorkTracked?:boolean;manualExtra?:boolean;remainingTimeUnknown?:boolean; automaticAllowed?: boolean; standardClock?: Pick<LiveClock, 'remainingSeconds' | 'remainingPercent' | 'activeCount' | 'overrunSeconds' | 'ownRemainingSeconds' | 'ownBurnFactor'> & { label: string; totalMinutes: number }; clock?: Pick<LiveClock, 'remainingSeconds' | 'remainingPercent' | 'activeCount' | 'overrunSeconds' | 'ownRemainingSeconds' | 'ownBurnFactor'>; id: string; name: string; status: string; notRequired: boolean; checkedBy: string | null; checkedAt: string | null; canComplete: boolean; blockedReason?: string }
-export interface HoursDay { date: string; workedSeconds: number; plannedSeconds: number | null; ordinarySeconds: number | null; extraSeconds: number | null; running: boolean }
+export interface HoursDay { date: string; workedSeconds: number; plannedSeconds: number | null; ordinarySeconds: number | null; extraSeconds: number | null; running: boolean; artisan?: boolean }
 export interface HoursReport {
   operatorId: string; name: string; serverNow: string; from: string; to: string; days: HoursDay[];
   workedSeconds: number; ordinarySeconds: number | null; extraSeconds: number | null; unconfigured: boolean;
@@ -107,10 +107,11 @@ export function interpolateHours(report: HoursReport, elapsedSeconds: number) {
   const elapsed = Math.max(0, elapsedSeconds)
   const days = report.days.map(day => {
     const workedSeconds = day.workedSeconds + (day.running ? elapsed : 0)
+    if (day.artisan) return { ...day, workedSeconds, ordinarySeconds: workedSeconds, extraSeconds: 0 }
     return { ...day, workedSeconds, ordinarySeconds: day.plannedSeconds === null ? null : Math.min(workedSeconds, day.plannedSeconds),
       extraSeconds: day.plannedSeconds === null ? null : Math.max(0, workedSeconds - day.plannedSeconds) }
   })
-  const unconfigured = days.some(d => d.plannedSeconds === null && d.workedSeconds > 0)
+  const unconfigured = days.some(d => !d.artisan && d.plannedSeconds === null && d.workedSeconds > 0)
   return { ...report, days, workedSeconds: days.reduce((sum, d) => sum + d.workedSeconds, 0), unconfigured,
     ordinarySeconds: unconfigured ? null : days.reduce((sum, d) => sum + (d.ordinarySeconds ?? 0), 0),
     extraSeconds: unconfigured ? null : days.reduce((sum, d) => sum + (d.extraSeconds ?? 0), 0) }

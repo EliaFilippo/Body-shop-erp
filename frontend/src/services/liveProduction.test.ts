@@ -60,6 +60,19 @@ describe('tablet budget clock', () => {
     report.days[0].plannedSeconds = null
     expect(interpolateHours(report, 90)).toMatchObject({ ordinarySeconds: null, extraSeconds: null, unconfigured: true })
   })
+  it('keeps elapsed time worked by an artisan out of the extra total', () => {
+    const report: HoursReport = {
+      operatorId: 'a', name: 'A', serverNow: '', from: '2026-10-03', to: '2026-10-04',
+      workedSeconds: 58000, ordinarySeconds: 57600, extraSeconds: 400, unconfigured: false,
+      days: [
+        { date: '2026-10-03', workedSeconds: 29200, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 400, running: false },
+        { date: '2026-10-04', workedSeconds: 28800, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 0, running: true, artisan: true },
+      ],
+    }
+    const updated = interpolateHours(report, 90)
+    expect(updated).toMatchObject({ workedSeconds: 58090, extraSeconds: 400 })
+    expect(updated.days[1]).toMatchObject({ workedSeconds: 28890, ordinarySeconds: 28890, extraSeconds: 0 })
+  })
   it('uses authoritative shared team time and crosses the warning threshold precisely', () => {
     expect(liveCountdown(clock, 5760)).toMatchObject({ seconds: 1440, percent: 20, warning: true })
     expect(liveCountdown(clock, 5759).warning).toBe(false)
