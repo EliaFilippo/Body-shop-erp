@@ -29,3 +29,35 @@ it('shows customer summaries immediately and preserves the all-client total when
  expect(screen.queryByRole('button',{name:'Beta'})).not.toBeInTheDocument()
  expect(summary.textContent).toBe(original)
 })
+
+it.each([1, 2, 0])('opens the vehicle details from an invoice with %i linked vehicles', vehicleCount => {
+ const data = structuredClone(emptyData)
+ data.customers = [{ id: 'c', name: 'Cliente Alfa' }] as typeof data.customers
+ data.vehicles = [
+  { id: 'a', plate: 'AAA', customerId: 'c', status: 'Consegnata' },
+  { id: 'b', plate: 'BBB', customerId: 'c', status: 'Consegnata' },
+ ] as typeof data.vehicles
+ data.invoices = [{
+  id: 'invoice', number: '206', customerId: 'c', paymentMethod: 'Bonifico',
+  status: 'Da incassare', total: 466.04, collectedAmount: 0, ribaAllocatedAmount: 0,
+  dueDate: '2026-12-31', issueDate: '2026-11-19', vehicleId: vehicleCount === 1 ? 'a' : undefined,
+  lines: vehicleCount === 2 ? [{ vehicleId: 'a' }, { vehicleId: 'a' }, { vehicleId: 'b' }] : [],
+ }] as typeof data.invoices
+
+ const onChange = vi.fn()
+ render(<RibaManagementPage data={data} onChange={onChange} />)
+ fireEvent.click(screen.getByRole('button', { name: 'Fattura 206' }))
+ if (vehicleCount === 0) {
+  expect(screen.getByText('Nessuna vettura collegata alla fattura.')).toBeInTheDocument()
+ } else {
+  if (vehicleCount === 2) {
+   expect(screen.getByRole('heading', { name: 'Fattura 206 · Vetture collegate' })).toBeInTheDocument()
+   expect(screen.getAllByRole('button', { name: /AAA/ })).toHaveLength(1)
+   fireEvent.click(screen.getByRole('button', { name: /BBB/ }))
+  }
+  expect(screen.getByRole('heading', { name: `Lavorazioni e materiali · ${vehicleCount === 1 ? 'AAA' : 'BBB'}` })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Chiudi' }))
+  expect(screen.queryByRole('heading', { name: /Lavorazioni e materiali ·/ })).not.toBeInTheDocument()
+ }
+ expect(onChange).not.toHaveBeenCalled()
+})

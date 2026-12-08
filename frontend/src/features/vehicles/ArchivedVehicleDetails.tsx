@@ -6,11 +6,37 @@ import { archivedJobMaterials } from '../../services/archivedJobMaterials'
 import { Modal } from '../../components/Modal'
 import { deliveredJobReport, deliveredPhaseTime, reportDuration } from '../../services/deliveredJobReport'
 import { phaseDisplayName } from '../../services/workCycle'
-import type { PlannerSettings, PlannerOperator, ProductionWorkLog, RepairJob, Vehicle } from '../../types'
+import { marginTargetRate } from '../../services/marginTargetRate'
+import { indexVehicleJobs, isArchivedVehicle } from '../../services/vehicleArchive'
+import type { VehicleWork } from '../../services/productionPlanningState'
+import type { ErpData, PlannerSettings, PlannerOperator, ProductionWorkLog, RepairJob, Vehicle } from '../../types'
 
 const currency = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' })
 const dateTime = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' })
 const timestamp = (iso?: string) => iso && Number.isFinite(Date.parse(iso)) ? dateTime.format(new Date(iso)) : '—'
+
+export function VehicleWorkDetails({ data, vehicle, vehicleWork, onClose }: {
+  data: ErpData
+  vehicle: Vehicle
+  vehicleWork?: VehicleWork[]
+  onClose: () => void
+}) {
+  const allJobs = data.jobs ?? []
+  const jobs = indexVehicleJobs(allJobs)(vehicle).filter(job => job.status !== 'Annullata')
+  const deliveredJobs = jobs.filter(job => job.status === 'Consegnata')
+  const archivedJobs = deliveredJobs.length ? deliveredJobs : jobs.slice(0, 1)
+  const displayedJobs = isArchivedVehicle(data.plannerSettings, vehicle, jobs) ? archivedJobs : jobs
+  const month = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit',
+  }).format(new Date())
+
+  return <ArchivedVehicleDetails vehicle={vehicle} jobs={displayedJobs} allJobs={allJobs}
+    customer={data.customers.find(customer => customer.id === vehicle.customerId)?.name ?? ''}
+    operators={data.plannerSettings.operators} settings={data.plannerSettings}
+    hourlyTarget={marginTargetRate(data, month, undefined, undefined, vehicleWork)?.marginHourlyRate ?? null}
+    logs={(data.production?.workLogs ?? []).filter(log => log.vehicleId === vehicle.id)}
+    onClose={onClose} />
+}
 
 export function ArchivedVehicleDetails({ vehicle, customer, jobs, allJobs, operators = [], settings, hourlyTarget = null, logs, onClose }: {
   vehicle: Vehicle
