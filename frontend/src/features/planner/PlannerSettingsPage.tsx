@@ -47,6 +47,23 @@ function formatMinutesLabel(minutes: number) {
   return `${total} min (${hours} h ${remainder} min)`
 }
 
+function DailyDuration({ hoursPerDay, onChange }: { hoursPerDay: number; onChange: (hoursPerDay: number) => void }) {
+  const totalMinutes = Math.round(hoursPerDay * 60)
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+
+  return <div className="row-actions" role="group" aria-label="Durata giornaliera">
+    <label>Ore<input type="number" min="0" max="24" step="1" value={hours} onChange={event => {
+      const value = Number(event.target.value)
+      if (Number.isInteger(value) && value >= 0 && value <= 24) onChange((value * 60 + minutes) / 60)
+    }} /></label>
+    <label>Minuti<input type="number" min="0" max="59" step="1" value={minutes} onChange={event => {
+      const value = Number(event.target.value)
+      if (Number.isInteger(value) && value >= 0 && value <= 59) onChange((hours * 60 + value) / 60)
+    }} /></label>
+  </div>
+}
+
 export function PlannerSettingsPage({
   settings,
   onSave,
@@ -454,7 +471,7 @@ export function PlannerSettingsPage({
         </Modal>}
         {draft.operators.map((operator) => <div className="settings-row" key={operator.id}>
           <input aria-label="Nome operatore" placeholder="Nome operatore" value={operator.name} onChange={(event) => updateOperator(operator.id, { name: event.target.value })} />
-          <input aria-label="Ore giornaliere" type="number" min="0.5" max="24" step="0.5" value={operator.dailyHours} onChange={(event) => updateOperator(operator.id, { dailyHours: Number(event.target.value) })} />
+          <DailyDuration hoursPerDay={operator.dailyHours} onChange={dailyHours => updateOperator(operator.id, { dailyHours })} />
           <fieldset style={{ gridColumn: '1 / -1', width: '100%' }}>
             <legend>Mansioni abilitate · {operator.name || 'Operatore'}</legend>
             <label><input type="checkbox" checked={operator.skillsConfigured ?? Boolean(operator.skills?.length)} onChange={event => updateOperator(operator.id, { skillsConfigured: event.target.checked, skills: event.target.checked ? operator.skills ?? [] : [] })} /> Assegna solo le mansioni selezionate</label>
