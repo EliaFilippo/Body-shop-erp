@@ -134,6 +134,25 @@ describe('App navigation impostazioni', () => {
     }
   })
 
+  it('non avvia il timer di conferma salvataggio dopo lo smontaggio della pagina', async () => {
+    let finishSave!: () => void
+    const pending = new Promise<void>(resolve => { finishSave = resolve })
+    vi.mocked(saveDatabase).mockImplementation(() => pending)
+    const { unmount } = render(<App />)
+    await screen.findByRole('heading', { level: 1, name: 'Dashboard' })
+    await waitFor(() => expect(saveDatabase).toHaveBeenCalled())
+    unmount()
+    const timerSpy = vi.spyOn(window, 'setTimeout')
+    try {
+      finishSave()
+      await pending
+      await Promise.resolve()
+      expect(timerSpy.mock.calls.some(([, delay]) => delay === 1400)).toBe(false)
+    } finally {
+      timerSpy.mockRestore()
+    }
+  })
+
   it('mantiene Preventivi / Commesse nel menu operativo anche con Impostazioni aperto', async () => {
     render(<App />)
 
