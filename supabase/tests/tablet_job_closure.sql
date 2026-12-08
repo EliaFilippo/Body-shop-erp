@@ -124,7 +124,8 @@ do $orphan_test$begin
   raise exception 'Orphan guard rollback failed'; end if;
  if not exists (
   select 1 from original_orphan_timer_guard old join pg_proc p on p.oid=old.oid
-  where pg_get_functiondef(p.oid)=old.definition
+  where pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure)=old.definition
+   and p.oid='public.production_guard_closed_job_timer()'::regprocedure
    and p.proowner=old.proowner and p.proacl is not distinct from old.proacl
    and p.prosecdef=old.prosecdef and p.proconfig is not distinct from old.proconfig
  ) then raise exception 'Rollback changed guard identity, definition or permissions'; end if;
