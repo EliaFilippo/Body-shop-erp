@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { productionRpc } from '../../services/liveProduction'
 import type { NoticesConnection } from './PhaseNotices'
 import './dailyEmployeeHours.css'
+import { hourLabel } from './hourLabel'
+import { MonthlyEmployeeHours } from './MonthlyEmployeeHours'
 
 type Kind='vehicle'|'cleaning'|'coffee'|'other'
 export interface HourEntry {kind:Kind;jobId:string|null;phaseId?:string;plate?:string;number?:string;phase?:string;startedAt:string;endedAt:string;seconds:number;running:boolean}
@@ -9,7 +11,6 @@ interface HourAdjustment {id:string;kind:Kind;jobId:string|null;plate?:string;nu
 interface EmployeeDay {operatorId:string;name:string;vehicleSeconds:number;cleaningSeconds:number;coffeeSeconds:number;otherSeconds:number;totalSeconds:number;ordinarySeconds:number|null;extraSeconds:number|null;entries:HourEntry[];adjustments:HourAdjustment[]}
 export interface DailyHoursReport {day:string;serverNow:string;canAdjust:boolean;operators:EmployeeDay[];jobs:{id:string;plate:string;number:string}[]}
 const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())
-export const hourLabel=(s:number|null)=>s===null?'Da configurare':`${Math.floor(Math.abs(s)/3600)} h ${String(Math.floor(Math.abs(s)/60)%60).padStart(2,'0')} min`
 const kindLabel=(kind:Kind)=>({vehicle:'Vettura',cleaning:'Pulizie',coffee:'Pausa caffè',other:'Altre ore lavorate'})[kind]
 const time=(value:string)=>new Date(value).toLocaleTimeString('it-IT',{timeZone:'Europe/Rome',hour:'2-digit',minute:'2-digit'})
 interface Correction {operatorId:string;kind:Kind;jobId:string|null;deltaMinutes:number;reason:string;password:string;requestId:string}
@@ -18,9 +19,11 @@ export function DailyEmployeeHours({connection,onBack}:{connection:NoticesConnec
  const [day,setDay]=useState(today),[name,setName]=useState('')
  const [report,setReport]=useState<DailyHoursReport|null>(null),[error,setError]=useState('')
  const [busy,setBusy]=useState(false)
+ const [monthly,setMonthly]=useState(false)
  const generation=useRef(0),mutating=useRef(false)
  const {companyId,session,config}=connection
  useEffect(()=>{
+  if(monthly)return
   let stopped=false;let timer:ReturnType<typeof setTimeout>
   generation.current++;setReport(null);setError('')
   async function poll(){
@@ -34,7 +37,7 @@ export function DailyEmployeeHours({connection,onBack}:{connection:NoticesConnec
    if(!stopped)timer=setTimeout(poll,5000)
   }
   void poll();return()=>{stopped=true;generation.current++;clearTimeout(timer)}
- },[companyId,day,session.accessToken,config.url,config.anonKey])
+ },[companyId,day,session.accessToken,config.url,config.anonKey,monthly])
  function move(days:number){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+days);setDay(d.toISOString().slice(0,10))}
  async function correct(c:Correction){
   if(mutating.current)throw Error('Attendi il salvataggio in corso.')
@@ -48,9 +51,11 @@ export function DailyEmployeeHours({connection,onBack}:{connection:NoticesConnec
  }
  const current=report?.day===day?report:null
  const employees=current?.operators.filter(o=>o.name.toLocaleLowerCase('it-IT').includes(name.trim().toLocaleLowerCase('it-IT')))??[]
+ if(monthly)return <><button type="button" onClick={()=>setMonthly(false)}>Torna al monte ore giornaliero</button><MonthlyEmployeeHours connection={connection} office /></>
  return <section className="daily-hours" aria-label="Monte ore giornaliero">
   <div className="panel-head"><div><span className="eyebrow">MONTE ORE GIORNALIERO</span><h2>Chi ha lavorato, dove e per quanto</h2></div>{onBack&&<button onClick={onBack} disabled={busy}>← Programma operatori</button>}</div>
   <p>Totale lavorato = vetture + pulizie + altre ore lavorate. La pausa caffè è indicata separatamente. Sono attività registrate, non timbrature di presenza.</p>
+  <button type="button" disabled={busy} onClick={()=>setMonthly(true)}>Riepilogo mensile e permessi</button>
   <div className="daily-hours-filters"><button disabled={busy} onClick={()=>move(-1)}>← Giorno precedente</button><label>Giornata<input type="date" value={day} max={today()} disabled={busy} onChange={e=>{if(e.target.value&&e.target.value<=today())setDay(e.target.value)}}/></label><button disabled={busy} onClick={()=>setDay(today())}>Oggi</button><button disabled={busy||day>=today()} onClick={()=>move(1)}>Giorno successivo →</button><label>Cerca dipendente<input value={name} onChange={e=>setName(e.target.value)} placeholder="Nome operatore"/></label></div>
   {error&&<p role="alert">Monte ore non aggiornato: {error} · I dati visualizzati sono gli ultimi ricevuti.</p>}
   {!current&&!error&&<p>Caricamento monte ore…</p>}
