@@ -1394,7 +1394,7 @@ function App() {
           setData(reloaded)
         }} setNotice={setNotice} setError={setError} /></>}
         {view === 'price-list' && <><EliasCatalogSettings settings={data.plannerSettings} onSave={plannerSettings => { setData({ ...data, plannerSettings }); setNotice('Tempi e prezzi preimpostati salvati.'); setError('') }} /><details className="panel"><summary>Listino avanzato e altre lavorazioni</summary><PriceListPage data={data} query={query} onChange={setData} setNotice={setNotice} setError={setError} /></details></>}
-        {view === 'riba-management' && <RibaManagementPage data={data} onChange={setData} />}
+        {view === 'riba-management' && <RibaManagementPage data={data} onChange={setData} vehicleWork={vehicleWork} />}
         {view === 'finance' && <FinancePage passwordConnection={cloudConfig && cloudSession && cloudMembership ? {config:cloudConfig,session:cloudSession,companyId:cloudMembership.companyId} : undefined} data={data} onChange={setData} customerById={customerById} setError={setError} setNotice={setNotice} />}
         {(view === 'estimates-jobs' || view === 'cones') && <WorkflowPage key={view}
           renderSummary={view === 'cones' ? renderEstimateActions => <Cones data={displayData} customerById={customerById}

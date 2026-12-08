@@ -1,11 +1,10 @@
-import { marginTargetRate } from '../../services/marginTargetRate'
 import type { VehicleWork } from '../../services/productionPlanningState'
 import { useState, type ReactNode } from 'react'
 import type { ErpData, Vehicle, VehicleStatus } from '../../types'
 import { normalizePlate } from '../../services/erp'
 import { isVehicleDeliveredStatus } from '../../services/vehicleStatuses'
 import { indexVehicleJobs, isArchivedVehicle } from '../../services/vehicleArchive'
-import { ArchivedVehicleDetails } from './ArchivedVehicleDetails'
+import { VehicleWorkDetails } from './ArchivedVehicleDetails'
 
 const deliveryDay = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -45,7 +44,7 @@ export function VehicleHistory({ data, query, renderActions, renderStatus, vehic
       .map(change => dateInRome(change.at)).sort().at(-1)
     const day = dateInRome(vehicle.deliveredAt)
       || dateInRome(deliveredJobs[0]?.deliveredAt) || statusDay || ''
-    return [{ vehicle, customer, day, markedDelivered, jobNumber: job?.number, jobs: deliveredJobs.length ? deliveredJobs : job ? [job] : [] }]
+    return [{ vehicle, customer, day, markedDelivered, jobNumber: job?.number }]
   }).sort((a, b) => b.day.localeCompare(a.day) || a.vehicle.plate.localeCompare(b.vehicle.plate, 'it'))
 
   const groups = new Map<string, typeof rows>()
@@ -92,8 +91,7 @@ export function VehicleHistory({ data, query, renderActions, renderStatus, vehic
         </div>
       </section>,
     )}
-    {selected && <ArchivedVehicleDetails vehicle={selected.vehicle} customer={selected.customer} jobs={selected.jobs} allJobs={data.jobs??[]} operators={data.plannerSettings.operators} settings={data.plannerSettings} hourlyTarget={marginTargetRate(data,deliveryDay.format(new Date()).slice(0,7),undefined,undefined,vehicleWork)?.marginHourlyRate??null}
-      logs={(data.production?.workLogs ?? []).filter(log => log.vehicleId === selected.vehicle.id)}
+    {selected && <VehicleWorkDetails data={data} vehicle={selected.vehicle} vehicleWork={vehicleWork}
       onClose={() => setSelectedId(undefined)} />}
   </section>
 }
