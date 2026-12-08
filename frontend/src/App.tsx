@@ -673,6 +673,7 @@ function App() {
   const nextPersistenceActionRef = useRef<'save-and-sync' | 'sync-only' | 'skip'>('save-and-sync')
   const skipNextHeavySyncRef = useRef(false)
   const acceptanceAutosaveTimerRef = useRef<number | null>(null)
+  const acceptanceAutosaveMountedRef = useRef(false)
   const cloudRevisionRef = useRef<number | null>(null)
   const cloudReadyRef = useRef(false)
   const nightlyModeRef=useRef(false)
@@ -992,14 +993,20 @@ function App() {
           const snapshot = await loadDatabase()
           if (!cloudReadyRef.current) return
           cloudSyncQueueRef.current?.enqueue({snapshot,token:pendingToken})
-        } else setSaveState('local')
+        } else if (acceptanceAutosaveMountedRef.current) setSaveState('local')
+        if (!acceptanceAutosaveMountedRef.current) return
+        // Concurrent saves may finish after a later save has already installed a timer.
+        if (acceptanceAutosaveTimerRef.current !== null) {
+          window.clearTimeout(acceptanceAutosaveTimerRef.current)
+        }
         setAcceptanceAutosaveState('saved')
         acceptanceAutosaveTimerRef.current = window.setTimeout(() => {
-          setAcceptanceAutosaveState('idle')
           acceptanceAutosaveTimerRef.current = null
+          if (acceptanceAutosaveMountedRef.current) setAcceptanceAutosaveState('idle')
         }, 1400)
       })
       .catch((problem) => {
+        if (!acceptanceAutosaveMountedRef.current) return
         allowCountReductionRef.current = false
         setError(problem instanceof Error ? problem.message : 'Impossibile salvare i dati.')
         setSaveState('local-error')
@@ -1007,9 +1014,14 @@ function App() {
       })
   }, [cloudConfig, cloudMembership, cloudSession?.userId, cloudReady, data, databaseLoaded, databaseReady])
 
-  useEffect(() => () => {
-    if (acceptanceAutosaveTimerRef.current !== null) {
-      window.clearTimeout(acceptanceAutosaveTimerRef.current)
+  useEffect(() => {
+    acceptanceAutosaveMountedRef.current = true
+    return () => {
+      acceptanceAutosaveMountedRef.current = false
+      if (acceptanceAutosaveTimerRef.current !== null) {
+        window.clearTimeout(acceptanceAutosaveTimerRef.current)
+        acceptanceAutosaveTimerRef.current = null
+      }
     }
   }, [])
   useEffect(() => {
