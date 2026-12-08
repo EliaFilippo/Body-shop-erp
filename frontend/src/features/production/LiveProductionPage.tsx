@@ -14,6 +14,7 @@ import { loadProductionArchive, type ProductionArchiveSnapshot } from '../../ser
 import { syncConfirmedProductionJobs, liveTimeAlert, liveCountdown, prepareLiveJob, productionRpc, type LiveFeed } from '../../services/liveProduction'
 import './liveProduction.css'
 import { EmployeeHours, HoursTotals } from './EmployeeHours'
+import { MonthlyEmployeeHours } from './MonthlyEmployeeHours'
 import { OperatorPinAdmin, OperatorPinLogin } from './OperatorPinAccess'
 import { readTabletPairing } from '../../services/operatorPin'
 
@@ -198,6 +199,7 @@ export function LiveProductionPage() {
     {session && feed && <>
       {!feed.operatorName && <p className="live-alert">Il titolare deve collegare questo account al tuo operatore prima di avviare il lavoro.</p>}
       <p role="status">{stale ? 'Collegamento interrotto: il tempo sul server continua. I comandi sono sospesi finché la connessione non torna.' : 'Tablet aggiornato · sincronizzazione ogni 5 secondi'}</p>
+      {feed.role === 'production' && feed.operatorName && config && <MonthlyEmployeeHours connection={{ companyId, session, config }} />}
       {feed.role === 'production' && feed.operatorName && session && config && <TabletEfficiency connection={{ companyId, session, config }} operatorName={feed.operatorName} />}
       {feed.operatorName && <OperatorActivities activity={feed.activity} busy={busy} stale={stale} elapsed={(performance.now()-lastSample.current)/1000} onAction={kind=>void act('production_activity_action',{p_kind:kind})}/>}
       {feed.operatorName && <ContinueDay feed={feed} busy={busy} stale={stale} onContinue={until=>void act('production_continue_day',{p_until:until})}/>}
