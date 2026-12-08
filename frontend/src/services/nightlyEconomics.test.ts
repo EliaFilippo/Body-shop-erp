@@ -136,3 +136,23 @@ it('uses the latest monthly payroll total once and keeps owner and contractor ho
  data.plannerSettings.internalCostSettings!.monthlyCostItems!.pop()
  expect(calculateNightlyEconomics(data,state,'2026-09-15').accruedOperatingCosts).toBe(1011.67)
 })
+
+// Regression: the saved custom goal is authoritative even when the legacy field differs.
+it('uses the saved custom goal instead of a stale legacy revenue goal',()=>{
+ const {data,state}=setup()
+ data.plannerSettings.monthlyRevenueGoal=1
+ data.plannerSettings.monthlyRevenueGoalMode='custom'
+ data.plannerSettings.monthlyRevenueGoalManual=14615.64
+ const before=JSON.stringify(data)
+ const result=calculateNightlyEconomics(data,state,'2026-09-15')
+ expect(result).toMatchObject({monthlyGoal:14615.64,residualRevenue:10615.64,targetHourlyRate:221.16})
+ expect(Math.round(result.dailyGoals.reduce((sum,d)=>sum+(d.revenueGoal??0),0)*100)).toBe(1061564)
+ expect(JSON.stringify(data)).toBe(before)
+ data.plannerSettings.monthlyRevenueGoalMode='automatic'
+ expect(calculateNightlyEconomics(data,state,'2026-09-15').monthlyGoal).toBe(1)
+ data.plannerSettings.monthlyRevenueGoalMode='custom'
+ data.plannerSettings.monthlyRevenueGoalManual=null
+ expect(calculateNightlyEconomics(data,state,'2026-09-15').monthlyGoal).toBe(1)
+ data.plannerSettings.monthlyRevenueGoalManual=0
+ expect(calculateNightlyEconomics(data,state,'2026-09-15').monthlyGoal).toBe(0)
+})
