@@ -2442,7 +2442,7 @@ function calculateNightlyEconomics(data, state, plannedFor) {
   const utilization = measured ? Math.min(1, elapsedProductiveHours / elapsedScheduledHours) : Math.min(1, safe2(manual?.efficiencyPercent ?? settings.efficiencyPercent) / 100);
   const forecast = dates.map((d) => ({ date: d.date, hours: Math.max(0, d.hours * utilization - work.filter((e) => e.date === d.date).reduce((sum, e) => sum + safe2(e.productiveSeconds) / 3600, 0)) }));
   const remainingProductiveHours = forecast.reduce((sum, d) => sum + d.hours, 0);
-  const monthlyGoal = safe2(settings.monthlyRevenueGoal);
+  const monthlyGoal = safe2(settings.monthlyRevenueGoalMode === "custom" ? settings.monthlyRevenueGoalManual ?? settings.monthlyRevenueGoal : settings.monthlyRevenueGoal);
   const realizedNetRevenue = round5((data.invoices ?? []).filter((i) => i.issueDate >= start && i.issueDate <= end && i.issueDate <= asOfDay && isRealizedInvoice(i)).reduce((sum, i) => sum + (Number.isFinite(i.taxableAmount) ? i.taxableAmount : 0), 0) + historicalRevenues(data).filter((row) => row.date >= start && row.date <= end && row.date <= asOfDay).reduce((sum, row) => sum + row.amount, 0));
   const residualRevenue = Math.max(0, monthlyGoal - realizedNetRevenue);
   const targetHourlyRate = monthlyGoal <= 0 ? null : residualRevenue === 0 ? 0 : remainingProductiveHours > 0 ? ceil(residualRevenue / remainingProductiveHours) : null;
