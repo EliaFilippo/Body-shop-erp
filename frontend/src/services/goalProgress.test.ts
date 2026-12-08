@@ -43,10 +43,10 @@ it('subtracts Martin, internal labor and materials and reconciles delivery witho
   job.status = 'Consegnata'
   job.deliveredAt = '2026-11-10T10:00:00Z'
   const result = calculateGoalProgress(data, '2026-11-10')
-  expect(result.map(({ done, billed }) => [done, billed])).toEqual([[170, 0], [330, 0], [330, 0]])
+  expect(result.map(({ done, billed }) => [done, billed])).toEqual([[330, 0], [330, 0], [330, 0]])
   expect(result[2]).toMatchObject({ goal: 3000, gap: 2670, percent: 11, incomplete: false, provisional: true })
   const historical = calculateGoalProgress(data, '2026-11-17', undefined, { day: '2026-11-09', week: '2026-11-10' })
-  expect(historical.map(({ done }) => done)).toEqual([160, 330, 330])
+  expect(historical.map(({ done }) => done)).toEqual([0, 330, 330])
   expect(historical[2]).toEqual(calculateGoalProgress(data, '2026-11-17')[2])
   expect(calculateGoalProgress(data, '2026-11-17', undefined, { week: '2026-11-02' })[1].done).toBe(0)
 })
@@ -213,4 +213,29 @@ it('withholds disputed office hours across phases from the production margin, no
     incomplete: true, hasMargin: false, done: 0, produced: 500, percent: null,
   })
   expect(JSON.stringify(data)).toBe(before)
+})
+
+it('recognizes delivered recorded work once on the delivery date even with blank phases (FP317XA)', () => {
+  const data = structuredClone(emptyData)
+  data.plannerSettings.monthlyMarginGoal = 3000
+  data.plannerSettings.operators = [{ id: 'martin', name: 'Martin', hourlyCost: 23, dailyHours: 8, active: true }]
+  const job = makeReportJob()
+  job.taxableAmount = 1396.80
+  job.materialActualCost = { amount: 88.96, at: '', note: '' }
+  job.status = 'Consegnata'
+  job.deliveredAt = '2026-12-01T10:00:00Z'
+  job.phases = [
+    { ...completedPhase, completedAt: '2026-11-30T09:00:00Z', tabletWorkedSeconds: 57600,
+      operatorAssignments: [{ ...completedPhase.operatorAssignments[0], workedMinutes: 960, startedAt: '2026-11-29T08:00:00Z', endedAt: '2026-11-30T09:00:00Z' }] },
+    { ...completedPhase, id: 'missing', name: 'Verniciatura', tabletWorkedSeconds: undefined, operatorAssignments: [] },
+  ]
+  data.jobs = [job]
+  const before = JSON.stringify(data)
+  expect(calculateGoalProgress(data, '2026-11-30')[2]).toMatchObject({ done: 0, produced: 0 })
+  expect(calculateGoalProgress(data, '2026-12-01')[2]).toMatchObject({ done: 939.84, produced: 1396.8, gap: 2060.16, incomplete: false, provisional: true })
+  expect(calculateGoalProgress(data, '2026-12-08')[2].done).toBe(939.84)
+  expect(JSON.stringify(data)).toBe(before)
+  // Actual signed but unattributed time is still unresolved, not free labor.
+  job.phases[1].tabletWorkedSeconds = 600
+  expect(calculateGoalProgress(data, '2026-12-08')[2]).toMatchObject({ incomplete: true, hasMargin: false })
 })

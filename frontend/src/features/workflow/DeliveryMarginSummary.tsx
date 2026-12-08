@@ -32,11 +32,11 @@ export function DeliveryMarginSummary({ data, jobId, vehicleId, onClose }: {
 export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; job?: RepairJob; vehicle?: Vehicle }) {
   const closure = job ? finalizedJobCosts(job, vehicle, data.jobs ?? [], data.plannerSettings) : undefined
   const accounting = job && vehicle ? vehicleOperatingProfit(vehicle, job, data.jobs ?? [], data.plannerSettings) : undefined
-  const result = accounting ?? (job ? closedJobMargin(job, data.plannerSettings.operators, undefined, undefined, closure?.finalized) : undefined)
+  const result = accounting ?? (job ? closedJobMargin(job, data.plannerSettings.operators, undefined, undefined, closure?.finalized, job.status === 'Consegnata') : undefined)
   const otherCost = accounting ? accounting.otherCents : job ? jobOtherDirectCost(job, undefined, closure?.finalized ?? false).cents : null
   const contribution = accounting ? accounting.contributionCents
     : result?.marginCents == null || otherCost === null ? null : result.marginCents - otherCost
-  const provisional = result && (contribution === null || result.materialsToConfirm || result.partsEstimated || result.laborRateEstimated)
+  const provisional = result && (contribution === null || result.materialsToConfirm || result.partsEstimated || result.laborRateEstimated || !result.laborComplete)
 
   return <>
     {job && result ? <>
@@ -44,7 +44,7 @@ export function DeliveryMarginDetails({ data, job, vehicle }: { data: ErpData; j
       <div className="summary-grid">
         <div className="summary-card"><span>{provisional ? 'Margine provvisorio' : 'Margine a consuntivo'}</span><strong>{money(contribution ?? null)}</strong></div>
         <div className="summary-card"><span>Importo concordato</span><strong>{money(result.revenueCents)}</strong></div>
-        <div className="summary-card"><span>{result.laborRateEstimated ? 'Costo operatori a tariffa attuale (stima)' : result.laborComplete ? 'Costo operatori' : 'Costo operatori registrato'}</span><strong>{money(result.laborCents)}</strong></div>
+        <div className="summary-card"><span>{result.laborRateEstimated ? 'Costo operatori a tariffa attuale (stima)' : result.laborComplete ? 'Costo operatori' : 'Costo operatori registrato'}</span><strong>{money(result.laborCents ?? result.availableLaborCents)}</strong></div>
         <div className="summary-card"><span>Materiali{result.materialsToConfirm ? ' da confermare' : ''}</span><strong>{money(result.materialCents)}</strong></div>
         <div className="summary-card"><span>{result.partsCents === null ? 'Ricambi · costo parziale' : result.partsEstimated ? 'Ricambi da preventivo' : 'Ricambi'}</span><strong>{money(result.partsCents)}</strong></div>
         <div className="summary-card"><span>Altri costi diretti</span><strong>{money(otherCost ?? null)}</strong></div>

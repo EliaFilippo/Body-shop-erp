@@ -67,6 +67,20 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
     const accountingDate = deliveryDate ?? (finalized ? closure.date : undefined)
     const materials = calculateJobMaterialMargin(job)
     const costs = closure.costs
+    // Once delivered, recognize the visit on its delivery date only. Earlier
+    // phase credits were provisional WIP, not additional realized margin.
+    // Apply this also to historical month reconstruction to avoid carrying
+    // the same visit across two months.
+    if (deliveryDate) {
+      if (deliveryDate <= today) {
+        const closed = closedJobMargin(job, settings.operators, costs?.materials, costs?.parts, true, true)
+        const other = jobOtherDirectCost(job, costs?.other, true)
+        const marginCents = closed.marginCents === null || other.cents === null ? null : closed.marginCents - other.cents
+        const internalLaborCents = marginCents === null ? 0 : closed.operatorLabor.filter(worker => internalIds.has(worker.id)).reduce((sum, worker) => sum + (worker.costCents ?? 0), 0)
+        production.push({ date: deliveryDate, marginCents, provisional: !closed.laborComplete || closed.laborRateEstimated || closed.materialsToConfirm || closed.partsEstimated || other.estimated, internalLaborCents, producedCents: Number.isFinite(job.taxableAmount) ? cents(job.taxableAmount) : 0 })
+      }
+      continue
+    }
     const materialCost = materials.actualMaterials ?? costs?.materials ?? (finalized ? undefined : materials.estimatedMaterials)
     const { partsCents, partsEstimated } = closedJobPartsCost(job, costs?.parts)
     const other = jobOtherDirectCost(job, costs?.other, finalized)
@@ -88,7 +102,7 @@ export function calculateGoalProgress(data: ErpData, today = romeDate.format(new
     const revenueCents = Number.isFinite(job.taxableAmount) ? cents(job.taxableAmount) : 0
     phases.forEach((phase, index) => {
       const date = phase.status === 'Completata' ? dayOf(phase.completedAt || phase.endedAt) : undefined
-      if (!date || date > today || (deliveryDate && date > deliveryDate)) return
+      if (!date || date > today) return
       const labor = recordedPhaseLabor(phase, settings.operators, phaseTimes.get(phase)!)
       const laborCents = labor.complete
         ? cents(labor.workers.reduce((sum, worker) => sum + worker.seconds / 3600 * (worker.rate ?? 0), 0))

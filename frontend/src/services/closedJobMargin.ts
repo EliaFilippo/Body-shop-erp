@@ -57,7 +57,7 @@ export function jobOtherDirectCost(job: RepairJob, recorded: number | undefined,
   }
 }
 
-export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], recordedMaterials?: number, recordedParts?: number, finalized = false) {
+export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], recordedMaterials?: number, recordedParts?: number, finalized = false, delivered = false) {
   const { complete, workedSeconds, materials } = deliveredJobReport(job)
   const revenueCents = knownAmount(job.taxableAmount) ? cents(job.taxableAmount) : null
   const hourlyRevenue = complete && workedSeconds > 0 && revenueCents !== null
@@ -67,13 +67,19 @@ export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], re
 
   const workers = new Map<string, ReturnType<typeof recordedPhaseLabor>['workers'][number]>()
   let laborComplete = complete
+  // An empty phase at delivery is not evidence of additional person-time.
+  // Continue rejecting signed but unattributed time, unresolved assignments and conflicting records.
+  let onlyBlankPhasesMissing = true
   const phasesWithoutTime = new Set<string>()
   const phaseTimes = deliveredJobPhaseTimes(job)
   for (const phase of deliveredWorkPhases(job)) {
     const time = phaseTimes.get(phase)!
     if (!time.timeComplete) phasesWithoutTime.add(phase.name)
     const labor = recordedPhaseLabor(phase, operators, time)
-    if (!labor.complete) laborComplete = false
+    if (!labor.complete) {
+      laborComplete = false
+      if (time.workedSeconds !== 0 || phase.tabletWorkedSeconds !== undefined || (phase.operatorAssignments ?? []).length !== 0) onlyBlankPhasesMissing = false
+    }
     for (const worker of labor.workers) {
       const total = workers.get(worker.id)
       if (total) total.seconds += worker.seconds
@@ -86,7 +92,8 @@ export function closedJobMargin(job: RepairJob, operators: PlannerOperator[], re
   // The configured operator rate is current, not a dated historical cost record.
   const laborRateEstimated = operatorLabor.some(worker => worker.seconds > 0 && worker.costCents !== null)
   const availableLaborCents = operatorLabor.reduce((sum, worker) => sum + (worker.costCents ?? 0), 0)
-  const laborCents = laborComplete ? availableLaborCents : null
+  const laborCents = laborComplete || (delivered && onlyBlankPhasesMissing && operatorLabor.some(worker => worker.seconds > 0) && operatorLabor.every(worker => worker.costCents !== null))
+    ? availableLaborCents : null
   const materialCost = materials.actualMaterials ?? recordedMaterials
     ?? (!finalized && job.lines.length > 0 ? materials.estimatedMaterials : undefined)
   const materialCents = knownAmount(materialCost) ? cents(materialCost) : null
