@@ -39,12 +39,18 @@ export function ribaOverview(data: ErpData) {
  const vehicleById=new Map(data.vehicles.map(v=>[v.id,v]))
  const customerIds=new Set(data.customers.map(c=>c.id))
  const customerKey=(id:string|undefined)=>id&&customerIds.has(id)?id:''
+ for(const i of data.invoices){
+  if(i.paymentMethod!=='R.I.B.A.'||i.documentStatus==='bozza'||['Incassata','Stornata','Insoluta','Contestata'].includes(i.status))continue
+  const amount=Math.max(0,cents(i.total)-cents(i.collectedAmount)-cents(i.ribaAllocatedAmount))
+  if(!amount)continue
+  const r=row(customerKey(i.customerId))
+  r.pending+=amount;due(r,i.dueDate)
+ }
+ // Unbilled options are indicative, not a second copy of an invoice.
  for(const o of ribaVehicleOptions(data)){
-  const invoice=o.invoiceId?invoiceById.get(o.invoiceId):undefined
-  if(o.invoiceId&&(!invoice||invoice.paymentMethod!=='R.I.B.A.'||invoice.documentStatus==='bozza'))continue
-  const r=row(customerKey(invoice?.customerId??vehicleById.get(o.vehicleId)?.customerId))
+  if(o.invoiceId)continue
+  const r=row(customerKey(vehicleById.get(o.vehicleId)?.customerId))
   r.pending+=cents(o.amount)
-  if(invoice)due(r,invoice.dueDate)
  }
  for(const i of data.invoices){
   if(i.paymentMethod!=='Bonifico'||i.documentStatus==='bozza'||['Incassata','Stornata','Insoluta','Contestata'].includes(i.status))continue
