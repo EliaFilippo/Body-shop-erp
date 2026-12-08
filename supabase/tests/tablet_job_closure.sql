@@ -1,6 +1,14 @@
 \set ON_ERROR_STOP on
 \ir ../migrations/20261110074500_finish_timers_on_vehicle_delivery.sql
 \ir ../migrations/20261122090000_tablet_job_closure.sql
+-- Retain exact definition, identity, security and trigger metadata before the patch.
+create temp table original_orphan_timer_guard as
+ select oid, pg_get_functiondef(oid) as definition, proowner, proacl,
+        prosecdef, proconfig
+ from pg_proc where oid='public.production_guard_closed_job_timer()'::regprocedure;
+create temp table original_orphan_timer_triggers as
+ select oid, tgenabled, pg_get_triggerdef(oid) as definition
+ from pg_trigger where tgfoid='public.production_guard_closed_job_timer()'::regprocedure;
 \ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
 \ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
 
@@ -76,6 +84,15 @@ end $$;
 update erp_snapshots set revision=revision+1,
  payload=jsonb_set(jsonb_set(payload,'{jobs,0,status}','"In lavorazione"'),'{jobs,0,vehicleId}','"missing-car"')
  where company_id='10000000-0000-0000-0000-000000000001';
+-- The office feed must continue to hide the orphan and its automatic program.
+do $orphan_feed$
+declare feed jsonb;
+begin
+ feed:=production_live_feed('10000000-0000-0000-0000-000000000001');
+ if exists(select 1 from jsonb_array_elements(feed->'jobs') j where j->>'jobId'='j1')
+  or exists(select 1 from jsonb_array_elements(feed->'program') j where j->>'jobId'='j1')
+ then raise exception 'Orphan job visible after synchronization'; end if;
+end $orphan_feed$;
 set request.jwt.claim.sub='00000000-0000-0000-0000-000000000002';
 do $orphan_test$
 declare tenant constant uuid := '10000000-0000-0000-0000-000000000001';
@@ -105,10 +122,31 @@ do $orphan_test$begin
  if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
    pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))<>0 then
   raise exception 'Orphan guard rollback failed'; end if;
+ if not exists (
+  select 1 from original_orphan_timer_guard old join pg_proc p on p.oid=old.oid
+  where pg_get_functiondef(p.oid)=old.definition
+   and p.proowner=old.proowner and p.proacl is not distinct from old.proacl
+   and p.prosecdef=old.prosecdef and p.proconfig is not distinct from old.proconfig
+ ) then raise exception 'Rollback changed guard identity, definition or permissions'; end if;
 end $orphan_test$;
 \ir ../migrations/20261207224500_guard_orphan_vehicle_start.sql
 do $orphan_test$begin
  if position('nullif(job->>''vehicleId'','''') is not null and vehicle is null' in
    pg_get_functiondef('public.production_guard_closed_job_timer()'::regprocedure))=0 then
   raise exception 'Orphan guard reinstallation failed'; end if;
+ if not exists (
+  select 1 from original_orphan_timer_guard old join pg_proc p on p.oid=old.oid
+  where p.proowner=old.proowner and p.proacl is not distinct from old.proacl
+   and p.prosecdef=old.prosecdef and p.proconfig is not distinct from old.proconfig
+ ) then raise exception 'Reinstallation changed guard identity or permissions'; end if;
+ if not exists(select 1 from original_orphan_timer_triggers)
+  or exists (
+   select oid,tgenabled,definition from original_orphan_timer_triggers
+   except
+   select oid,tgenabled,pg_get_triggerdef(oid) from pg_trigger
+    where tgfoid='public.production_guard_closed_job_timer()'::regprocedure
+  ) or (select count(*) from pg_trigger
+    where tgfoid='public.production_guard_closed_job_timer()'::regprocedure)
+      <> (select count(*) from original_orphan_timer_triggers)
+ then raise exception 'Guard trigger changed during rollback/reinstallation'; end if;
 end $orphan_test$;
