@@ -209,3 +209,19 @@ describe('righe manuali e ripresa automatica delle commesse confermate',()=>{
   }finally{fetchMock.mockRestore()}
  })
 })
+
+describe('void timer RPC acknowledgements',()=>{
+ const session={email:'operator@example.invalid',userId:'operator',accessToken:'test',refreshToken:'test',expiresIn:3600}
+ const config={url:'https://example.invalid',anonKey:'test'}
+ it.each(['production_timer_action','production_manual_start','production_start_selected_job'])('accepts empty successful response from %s without sending the mutation twice',async name=>{
+  const fetcher=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:204}))
+  await expect(productionRpc<void>(name,{p_company_id:'c',p_job_id:'j'},session,config,fetcher)).resolves.toBeUndefined()
+  expect(fetcher).toHaveBeenCalledTimes(1)
+ })
+ it('still rejects an empty read or invalid JSON response',async()=>{
+  const empty=vi.fn<typeof fetch>().mockResolvedValue(new Response(null,{status:204}))
+  await expect(productionRpc('production_live_feed',{},session,config,empty)).rejects.toThrow('Risposta del server incompleta')
+  const invalid=vi.fn<typeof fetch>().mockResolvedValue(new Response('invalid',{status:200}))
+  await expect(productionRpc('production_timer_action',{},session,config,invalid)).rejects.toThrow('Risposta del server incompleta')
+ })
+})

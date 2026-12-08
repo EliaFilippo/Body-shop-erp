@@ -152,7 +152,11 @@ export async function productionRpc<T>(name: string, body: Record<string, unknow
   }
 
   const bodyText = await response.text()
-  if (!bodyText.trim() && (name === 'production_prepare_job' || name === 'production_complete_phase')) return undefined as T
+  // These mutation RPCs are declared RETURNS void in PostgreSQL. PostgREST
+  // may return a successful empty body; don't treat a committed action as a
+  // parse failure or retry it. Feed/read RPCs must still return valid JSON.
+  if (!bodyText.trim() && ['production_prepare_job', 'production_complete_phase',
+    'production_timer_action', 'production_manual_start', 'production_start_selected_job'].includes(name)) return undefined as T
   try {
     return JSON.parse(bodyText) as T
   } catch {
