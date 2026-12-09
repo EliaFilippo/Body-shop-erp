@@ -40,6 +40,7 @@ import {
   updatePayableEntry,
   vehicleInvoiceTaxableAmount,
   vehicleReadyForInvoice,
+  canAppendRibaBatch,
   type PayableInput,
 } from '../../services/finance'
 import { CustomerFinanceDetail } from './CustomerFinanceDetail'
@@ -261,7 +262,7 @@ type FinanceModalState =
   | { type: 'quote-convert'; quoteId: string }
   | { type: 'customer-terms'; customerId: string }
   | { type: 'invoice-create'; customerId: string; vehicleIds: string[] }
-  | { type: 'riba-vehicles'; vehicleId?: string; customerId?: string }
+  | { type: 'riba-vehicles'; vehicleId?: string; customerId?: string; batchId?: string }
   | { type: 'riba-create'; invoiceId: string }
   | { type: 'invoice-receipt'; invoiceId: string }
   | { type: 'riba-advance'; batchId: string }
@@ -799,7 +800,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
       {!communications.length && <div className="empty"><div>◇</div><p>Nessuna comunicazione registrata.</p></div>}
     </section>
 
-    <section id="riba-batches" className="panel table-panel"><div className="panel-head"><div><span className="eyebrow">DISTINTE BANCARIE</span><h3>R.I.B.A. e anticipi</h3></div><button className="primary" onClick={()=>setModal({type:'riba-vehicles'})}>Carica RIBA per vetture</button></div><p>Distinte effettive: date indipendenti dalle previsioni dei preventivi. L’anticipo aggiorna il saldo bancario al netto di commissioni e interessi.</p><div className="table-wrap"><table><thead><tr><th>Distinta</th><th>Banca</th><th>Totale</th><th>Anticipato</th><th>Scadenza</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>{data.ribaBatches.map((batch) => <tr key={batch.id}><td><strong>{batch.number}</strong><small>{batch.presentationDate}</small><small>{[...new Set([...(batch.vehicleLinks ?? []), ...(batch.pendingVehicleLinks ?? [])].map(link => link.plate))].join(', ')||batch.allocations.map(allocation=>{const invoice=data.invoices.find(item=>item.id===allocation.invoiceId);return invoice?.lines.map(line=>data.vehicles.find(vehicle=>vehicle.id===line.vehicleId)?.plate).filter(Boolean).join(', ')}).join(', ')}</small></td><td>{data.bankAccounts.find((bank) => bank.id === batch.bankAccountId)?.name ?? '—'}</td><td>{money(batch.total)}</td><td>{money(batch.advancedAmount)}</td><td>{batch.dueDate}<small>Incasso previsto: {batch.collectionDate||batch.dueDate}</small><small>A maturazione: {money(Math.max(0,batch.total-batch.advancedAmount))}</small></td><td><span className="tag">{batch.status}</span></td><td><div className="row-actions">{batch.status === 'Presentata' && <button onClick={() => setModal({ type: 'riba-advance', batchId: batch.id })}>Registra anticipo</button>}{!['Chiusa', 'Insoluta', 'Stornata'].includes(batch.status) && <button onClick={() => run(() => settleRibaBatch(data, batch.id, today()), 'Incasso definitivo registrato.')}>Incassata</button>}{!['Chiusa', 'Insoluta', 'Stornata'].includes(batch.status) && <button className="danger" onClick={() => run(() => markRibaInsolvent(data, batch.id, today()), 'Insoluto registrato e credito riaperto.')}>Insoluta</button>}</div></td></tr>)}</tbody></table></div>{!data.ribaBatches.length && <div className="empty"><div>◇</div><p>Nessuna distinta R.I.B.A. registrata.</p></div>}</section>
+    <section id="riba-batches" className="panel table-panel"><div className="panel-head"><div><span className="eyebrow">DISTINTE BANCARIE</span><h3>R.I.B.A. e anticipi</h3></div><button className="primary" onClick={()=>setModal({type:'riba-vehicles'})}>Carica RIBA per vetture</button></div><p>Distinte effettive: date indipendenti dalle previsioni dei preventivi. L’anticipo aggiorna il saldo bancario al netto di commissioni e interessi.</p><div className="table-wrap"><table><thead><tr><th>Distinta</th><th>Banca</th><th>Totale</th><th>Anticipato</th><th>Scadenza</th><th>Stato</th><th>Azioni</th></tr></thead><tbody>{data.ribaBatches.map((batch) => <tr key={batch.id}><td><strong>{batch.number}</strong><small>{batch.presentationDate}</small><small>{[...new Set([...(batch.vehicleLinks ?? []), ...(batch.pendingVehicleLinks ?? [])].map(link => link.plate))].join(', ')||batch.allocations.map(allocation=>{const invoice=data.invoices.find(item=>item.id===allocation.invoiceId);return invoice?.lines.map(line=>data.vehicles.find(vehicle=>vehicle.id===line.vehicleId)?.plate).filter(Boolean).join(', ')}).join(', ')}</small></td><td>{data.bankAccounts.find((bank) => bank.id === batch.bankAccountId)?.name ?? '—'}</td><td>{money(batch.total)}</td><td>{money(batch.advancedAmount)}</td><td>{batch.dueDate}<small>Incasso previsto: {batch.collectionDate||batch.dueDate}</small><small>A maturazione: {money(Math.max(0,batch.total-batch.advancedAmount))}</small></td><td><span className="tag">{batch.status}</span></td><td><div className="row-actions">{canAppendRibaBatch(batch) && <button onClick={() => setModal({ type: 'riba-vehicles', batchId: batch.id })}>Aggiungi vetture</button>}{batch.status === 'Presentata' && <button onClick={() => setModal({ type: 'riba-advance', batchId: batch.id })}>Registra anticipo</button>}{!['Chiusa', 'Insoluta', 'Stornata'].includes(batch.status) && <button onClick={() => run(() => settleRibaBatch(data, batch.id, today()), 'Incasso definitivo registrato.')}>Incassata</button>}{!['Chiusa', 'Insoluta', 'Stornata'].includes(batch.status) && <button className="danger" onClick={() => run(() => markRibaInsolvent(data, batch.id, today()), 'Insoluto registrato e credito riaperto.')}>Insoluta</button>}</div></td></tr>)}</tbody></table></div>{!data.ribaBatches.length && <div className="empty"><div>◇</div><p>Nessuna distinta R.I.B.A. registrata.</p></div>}</section>
 
     {modal?.type === 'company-profile' && <CompanyProfileModal
       profile={data.companyProfile}
@@ -937,7 +938,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
       />
     })()}
 
-    {modal?.type==='riba-vehicles'&&<VehicleRibaModal data={data} vehicleId={modal.vehicleId} customerId={modal.customerId} onClose={()=>setModal(null)} onAddBank={bank => onChange({ ...data, bankAccounts: [...data.bankAccounts, bank] })} onSave={next=>{
+    {modal?.type==='riba-vehicles'&&<VehicleRibaModal data={data} vehicleId={modal.vehicleId} customerId={modal.customerId} batchId={modal.batchId} onClose={()=>setModal(null)} onAddBank={bank => onChange({ ...data, bankAccounts: [...data.bankAccounts, bank] })} onSave={next=>{
       onChange(next)
       setNotice('RIBA registrata in R.I.B.A. e anticipi.')
       setModal(null)
