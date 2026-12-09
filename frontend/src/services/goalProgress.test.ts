@@ -239,3 +239,22 @@ it('recognizes delivered recorded work once on the delivery date even with blank
   job.phases[1].tabletWorkedSeconds = 600
   expect(calculateGoalProgress(data, '2026-12-08')[2]).toMatchObject({ incomplete: true, hasMargin: false })
 })
+
+// Regression: the dashboard and planner must agree with the saved custom revenue target.
+it('uses the saved custom revenue goal for the monthly progress card', () => {
+  const data = structuredClone(emptyData)
+  const settings = data.plannerSettings
+  settings.monthlyRevenueGoal = 1
+  settings.monthlyRevenueGoalMode = 'custom'
+  settings.monthlyRevenueGoalManual = 14615.64
+  const before = JSON.stringify(data)
+  expect(calculateGoalProgress(data, '2026-12-09')[2].revenueGoal).toBe(14615.64)
+  expect(JSON.stringify(data)).toBe(before)
+  settings.monthlyRevenueGoalManual = 0
+  expect(calculateGoalProgress(data, '2026-12-09')[2].revenueGoal).toBe(0)
+  settings.monthlyRevenueGoalManual = null
+  expect(calculateGoalProgress(data, '2026-12-09')[2].revenueGoal).toBe(1)
+  settings.monthlyRevenueGoalManual = 14615.64
+  settings.monthlyRevenueGoalMode = 'automatic'
+  expect(calculateGoalProgress(data, '2026-12-09')[2].revenueGoal).toBe(1)
+})
