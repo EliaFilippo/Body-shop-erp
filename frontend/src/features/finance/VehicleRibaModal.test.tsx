@@ -111,3 +111,47 @@ it('registra più vetture e poi ne aggiunge un’altra con lo stesso numero e le
     pendingVehicleLinks: [{ vehicleId: 'v1' }, { vehicleId: 'v2' }, { vehicleId: 'v3' }],
   })
 })
+
+it('registra una fattura e una distinta comuni alle due vetture selezionate nello storico', async () => {
+  const { InvoiceCreateModal } = await import('./FinancePage')
+  const { createInvoice } = await import('../../services/finance')
+  const data = structuredClone(emptyData)
+  data.customers = [{ id: 'customer', name: 'Cliente prova', usualPaymentMethod: 'R.I.B.A.' }] as typeof data.customers
+  data.vehicles = [
+    { id: 'v1', plate: 'AA123AA', status: 'Consegnata', customerId: 'customer', expectedRevenue: 100 },
+    { id: 'v2', plate: 'BB123BB', status: 'Consegnata', customerId: 'customer', expectedRevenue: 200 },
+    { id: 'v3', plate: 'CC123CC', status: 'In lavorazione', customerId: 'customer', expectedRevenue: 300 },
+  ] as typeof data.vehicles
+  data.bankAccounts = [{ id: 'bank', name: 'Banca', currentBalance: 0 }] as typeof data.bankAccounts
+  const onInvoice = vi.fn<(next: typeof data) => void>()
+  const invoiceDialog = render(<InvoiceCreateModal customer={data.customers[0]} vehicles={data.vehicles.slice(0, 2)}
+    initiallySelectedVehicleIds={['v1']} amounts={new Map([['v1', 100], ['v2', 200]])} defaultVatRate={22}
+    onSave={input => onInvoice(createInvoice(data, input))} onClose={vi.fn()} />)
+
+  expect(screen.getByRole('checkbox', { name: /AA123AA/ })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: /BB123BB/ })).not.toBeChecked()
+  fireEvent.click(screen.getByRole('checkbox', { name: /BB123BB/ }))
+  fireEvent.change(screen.getByLabelText('Numero fattura'), { target: { value: 'F-100' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Crea fattura' }))
+  const billed = onInvoice.mock.calls[0][0]
+  expect(billed.invoices).toHaveLength(1)
+  expect(billed.invoices[0]).toMatchObject({ number: 'F-100', total: 366, lines: [{ vehicleId: 'v1' }, { vehicleId: 'v2' }] })
+
+  invoiceDialog.unmount()
+  const onRiba = vi.fn<(next: typeof data) => void>()
+  render(<VehicleRibaModal data={billed} vehicleId="v1" allowedVehicleIds={new Set(['v1', 'v2'])}
+    onSave={onRiba} onClose={vi.fn()} onAddBank={vi.fn()} />)
+  expect(screen.getByRole('checkbox', { name: 'AA123AA' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'BB123BB' })).not.toBeChecked()
+  expect(screen.queryByRole('checkbox', { name: 'CC123CC' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('checkbox', { name: 'BB123BB' }))
+  fireEvent.change(screen.getByLabelText('Numero distinta'), { target: { value: 'R-100' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Registra RIBA' }))
+
+  const result = onRiba.mock.calls[0][0]
+  expect(result.ribaBatches).toHaveLength(1)
+  expect(result.ribaBatches[0]).toMatchObject({
+    number: 'R-100', total: 366, allocations: [{ invoiceId: billed.invoices[0].id, amount: 366 }],
+    vehicleLinks: [{ vehicleId: 'v1', amount: 122 }, { vehicleId: 'v2', amount: 244 }],
+  })
+})
