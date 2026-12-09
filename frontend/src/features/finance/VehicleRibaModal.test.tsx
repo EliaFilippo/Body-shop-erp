@@ -77,3 +77,37 @@ it('allows loading unbilled vehicles for only the selected customer',()=>{
  expect(save.mock.calls[0][0].invoices).toHaveLength(0)
  expect(save.mock.calls[0][0].ribaBatches[0].pendingVehicleLinks[0].vehicleId).toBe('v1')
 })
+
+it('registra più vetture e poi ne aggiunge un’altra con lo stesso numero e le stesse date', () => {
+  const data = structuredClone(emptyData)
+  data.vehicles = [
+    { id: 'v1', plate: 'AAA', expectedRevenue: 100 },
+    { id: 'v2', plate: 'BBB', expectedRevenue: 100 },
+    { id: 'v3', plate: 'CCC', expectedRevenue: 100 },
+  ] as typeof data.vehicles
+  data.bankAccounts = [{ id: 'bank', name: 'Banca', currentBalance: 0 }] as typeof data.bankAccounts
+  const save = vi.fn<(next: typeof data) => void>()
+  const modal = render(<VehicleRibaModal data={data} onSave={save} onClose={vi.fn()} onAddBank={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Numero distinta'), { target: { value: 'R-100' } })
+  fireEvent.change(screen.getByLabelText('Scadenza bancaria RIBA'), { target: { value: '2027-01-15' } })
+  fireEvent.click(screen.getByRole('checkbox', { name: 'AAA' }))
+  fireEvent.click(screen.getByRole('checkbox', { name: 'BBB' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Registra RIBA' }))
+
+  const registered = save.mock.calls[0][0]
+  expect(registered.ribaBatches).toHaveLength(1)
+  expect(registered.ribaBatches[0]).toMatchObject({
+    number: 'R-100', total: 244, pendingVehicleLinks: [{ vehicleId: 'v1' }, { vehicleId: 'v2' }],
+  })
+  modal.unmount()
+  render(<VehicleRibaModal data={registered} vehicleId="v3" onSave={save} onClose={vi.fn()} onAddBank={vi.fn()} />)
+  fireEvent.change(screen.getByLabelText('Numero distinta'), { target: { value: 'r-100' } })
+  expect(screen.getByLabelText('Scadenza bancaria RIBA')).toHaveValue('2027-01-15')
+  fireEvent.click(screen.getByRole('button', { name: 'Aggiungi alla distinta' }))
+  const updated = save.mock.calls[1][0]
+  expect(updated.ribaBatches).toHaveLength(1)
+  expect(updated.ribaBatches[0]).toMatchObject({
+    id: registered.ribaBatches[0].id, number: 'R-100', total: 366,
+    pendingVehicleLinks: [{ vehicleId: 'v1' }, { vehicleId: 'v2' }, { vehicleId: 'v3' }],
+  })
+})

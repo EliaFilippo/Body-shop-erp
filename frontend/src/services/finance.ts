@@ -533,6 +533,17 @@ export function linkPendingRibaToInvoice(data: ErpData, invoiceId: string): ErpD
   }
 }
 
+export function matchingRibaBatches(data: Pick<ErpData, 'ribaBatches'>, bankId: string, number: string) {
+  const normalized = number.trim().toLowerCase()
+  if (!normalized || !bankId) return []
+  return data.ribaBatches.filter(batch => batch.bankAccountId === bankId
+    && batch.number.trim().toLowerCase() === normalized && !['Stornata', 'Insoluta'].includes(batch.status))
+}
+
+export function canAppendRibaBatch(batch: RibaBatch) {
+  return batch.status === 'Presentata' && !(batch.advancedAmount > 0) && !batch.bankAdvanceApplied
+}
+
 export function createRibaBatch(
   data: ErpData,
   input: { number: string; bankAccountId: string; presentationDate: string; dueDate: string; collectionDate?:string; vehicleLinks?:RibaBatch['vehicleLinks']; pendingVehicleLinks?: RibaBatch['pendingVehicleLinks']; allocations: { invoiceId: string; amount: number }[] },
@@ -541,12 +552,10 @@ export function createRibaBatch(
   for(const value of [input.presentationDate,input.dueDate,input.collectionDate||input.dueDate])if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(Date.parse(value)))throw new Error('Controlla le date della distinta RIBA.')
   const bank = data.bankAccounts.find((item) => item.id === input.bankAccountId)
   if (!bank) throw new Error('Banca non trovata.')
-  const number = input.number.trim().toLowerCase()
-  const matchingBatches = data.ribaBatches.filter(item => item.bankAccountId === bank.id
-    && item.number.trim().toLowerCase() === number && !['Stornata', 'Insoluta'].includes(item.status))
+  const matchingBatches = matchingRibaBatches(data, bank.id, input.number)
   if (matchingBatches.length > 1) throw new Error('Più distinte hanno questo numero sul conto selezionato. Verifica le registrazioni.')
   const [existing] = matchingBatches
-  if (existing && (existing.status !== 'Presentata' || existing.advancedAmount > 0 || existing.bankAdvanceApplied)) {
+  if (existing && !canAppendRibaBatch(existing)) {
     throw new Error('Il numero identifica una distinta già chiusa o anticipata su questo conto.')
   }
   if (existing && (existing.presentationDate !== input.presentationDate || existing.dueDate !== input.dueDate
