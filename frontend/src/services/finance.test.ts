@@ -252,15 +252,16 @@ describe('imponibile delle vetture da fatturare', () => {
     expect(next.invoices[0].lines[0]).toMatchObject({ taxableAmount: 325.55, vatAmount: 71.62, total: 397.17 })
   })
 
-  it('permette di fatturare dopo l’ultima lavorazione anche prima della consegna', () => {
+  it.each(['In lavorazione', 'verniciatura'])('permette di fatturare in stato %s con lavorazioni aperte', status => {
     const data = addJob(makeData())
     const job = data.jobs![0]
-    data.vehicles[0] = { ...data.vehicles[0], status: 'In lavorazione', billingStatus: undefined }
+    data.vehicles[0] = { ...data.vehicles[0], status, billingStatus: undefined }
     const phase = { ...job.phases[0], name: 'Riparazione', notRequired: false, status: 'Da fare' as const }
     job.phases = [phase, { ...phase, id: 'delivery', name: 'Consegna' }]
-    expect(() => createInvoice(data, input)).toThrow('lavorazioni completate')
-    job.phases[0].status = 'Completata'
-    expect(createInvoice(data, input).invoices[0].taxableAmount).toBe(325.55)
+    const billed = createInvoice(data, input)
+    expect(billed.invoices[0].taxableAmount).toBe(325.55)
+    expect(billed.vehicles[0]).toMatchObject({ status, billingStatus: 'Fatturata' })
+    expect(billed.jobs).toEqual(data.jobs)
   })
 
   it('blocca importi mancanti e commesse ambigue', () => {
@@ -288,11 +289,25 @@ describe('Ri.Ba. prima della fattura', () => {
     expect(next.invoices).toHaveLength(0)
     expect(next.ribaBatches[0]).toMatchObject({ total: 600, allocations: [], pendingVehicleLinks: [{ vehicleId: '1', amount: 600 }] })
     expect(ribaVehicleOptions(next)).toHaveLength(0)
-    next.vehicles[0].status = 'Consegnata'
     const billed = createInvoice(next, invoice)
+    expect(billed.vehicles[0].status).toBe('In lavorazione')
     expect(billed.invoices[0]).toMatchObject({ ribaAllocatedAmount: 600, status: 'Parzialmente inserita in R.I.B.A.' })
     expect(billed.ribaBatches[0]).toMatchObject({ total: 600, pendingVehicleLinks: [], allocations: [{ invoiceId: billed.invoices[0].id, amount: 600 }] })
     expect(receivableFlows(billed).reduce((sum, flow) => sum + flow.amount, 0)).toBe(1220)
+  })
+
+  it('carica la Ri.Ba. anche dopo la fattura di una vettura ancora in lavorazione', () => {
+    const data = makeData()
+    data.vehicles[0].status = 'In lavorazione'
+    const billed = createInvoice(data, { ...invoice, paymentMethod: 'R.I.B.A.' })
+    const [option] = ribaVehicleOptions(billed)
+    const loaded = createVehicleRiba(billed, {
+      number: 'RIBA-DOPO', bankAccountId: 'b1', presentationDate: '2026-03-10',
+      dueDate: '2026-04-10', collectionDate: '2026-04-10',
+      selections: [{ key: option.key, amount: 600 }], mode: 'maturity', advanceDate: '', fees: 0, interest: 0,
+    })
+    expect(loaded.invoices[0].ribaAllocatedAmount).toBe(600)
+    expect(loaded.vehicles[0].status).toBe('In lavorazione')
   })
 
   it('riconosce l’incasso già registrato senza accreditare nuovamente la banca', () => {

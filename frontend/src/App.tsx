@@ -2029,7 +2029,7 @@ function Dashboard({ data, vehicleWork, setView, onNewVehicle, onNewCustomer, ef
   const attentionItems = [
     { id: 'late-vehicles', label: 'Auto in ritardo', count: snapshot.vehiclesLate, detail: 'Verifica priorità e capacità residua del planner.', action: () => setView('cones') },
     { id: 'risk-deliveries', label: 'Consegne a rischio', count: deliveriesAtRisk, detail: 'Consegne nei prossimi 2 giorni con ore residue > 0.', action: () => setView('planner') },
-    { id: 'to-invoice', label: 'Fatture da emettere', count: invoicesToIssue, detail: 'Vetture consegnate o con lavorazioni completate, in attesa di fattura.', action: () => setView('finance') },
+    { id: 'to-invoice', label: 'Fatture da emettere', count: invoicesToIssue, detail: 'Vetture in lavorazione, pronte o consegnate in attesa di fattura.', action: () => setView('finance') },
     { id: 'payment-deadlines', label: 'Pagamenti in scadenza', count: payableDueAlerts(data).length, detail: 'Scaduti e pagamenti nei prossimi 15 giorni.', action: () => setView('finance') },
     { id: 'riba-to-load', label: 'Ri.Ba. da caricare', count: ribaToLoad, detail: 'Vetture con fattura Ri.Ba. e importo ancora disponibile.', action: () => setView('finance') },
     { id: 'riba-deadlines', label: 'RIBA / scadenze imminenti', count: imminentInvoices + imminentRiba, detail: 'Scadenze finanziarie nei prossimi 7 giorni.', action: () => setView('finance') },

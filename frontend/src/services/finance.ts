@@ -394,6 +394,8 @@ export function vehicleWorkFinished(data: Pick<ErpData, 'jobs'>, vehicle: Vehicl
 
 export function vehicleReadyForInvoice(data: Pick<ErpData, 'jobs' | 'plannerSettings'>, vehicle: Vehicle) {
   return vehicleWorkFinished(data, vehicle)
+    || isVehicleStatusSemantic(data.plannerSettings, vehicle.status, 'in-work')
+    || isVehicleStatusSemantic(data.plannerSettings, vehicle.status, 'phase')
     || isVehicleStatusSemantic(data.plannerSettings, vehicle.status, 'ready')
     || isVehicleDeliveredStatus(data.plannerSettings, vehicle.status)
     || vehicle.billingStatus === 'Da fatturare'
@@ -437,7 +439,7 @@ export function createInvoice(
   }
   if (vehicles.some((item) => item.customerId !== input.customerId)) throw new Error('Tutte le vetture devono appartenere allo stesso cliente.')
   if (vehicles.some((item) => item.invoiceId || item.billingStatus === 'Fatturata' || data.invoices.some(invoice => invoice.status !== 'Stornata' && (invoice.vehicleId === item.id || invoice.lines.some(line => line.vehicleId === item.id))))) throw new Error('Una o più vetture risultano già fatturate.')
-  if (vehicles.some((item) => !vehicleReadyForInvoice(data, item))) throw new Error('Puoi fatturare le vetture consegnate o con tutte le lavorazioni completate.')
+  if (vehicles.some((item) => !vehicleReadyForInvoice(data, item))) throw new Error('Puoi fatturare le vetture in lavorazione, pronte, consegnate o segnate da fatturare.')
 
   const vatRate = input.vatRate ?? data.financeSettings.defaultVatRate
   if (!Number.isFinite(vatRate) || vatRate < 0 || vatRate > 100) throw new Error('Controlla l’aliquota IVA della fattura.')
