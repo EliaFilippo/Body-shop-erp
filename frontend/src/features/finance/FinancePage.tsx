@@ -7,7 +7,8 @@ import { QuoteActions } from './QuoteActions'
 import { SupplierInvoiceCapture } from './SupplierInvoiceCapture'
 import { TreasuryPanel } from './TreasuryPanel'
 import { CASH_RESERVE, treasuryPlan } from '../../services/treasury'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { productionRpc } from '../../services/liveProduction'
 import type { FormEvent } from 'react'
 import { Modal } from '../../components/Modal'
 import { MoneyInput } from '../../components/MoneyInput'
@@ -923,6 +924,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
       const vehicles = data.vehicles.filter((item) => modal.vehicleIds.includes(item.id))
       return <InvoiceCreateModal
         customer={customer}
+        passwordConnection={passwordConnection}
         vehicles={vehicles}
         amounts={invoiceAmounts}
         defaultVatRate={data.financeSettings.defaultVatRate}
@@ -1504,13 +1506,14 @@ function CustomerTermsModal({ customer, defaultPaymentDays, onClose, onSave }: {
   </Modal>
 }
 
-export function InvoiceCreateModal({ customer, vehicles, initiallySelectedVehicleIds, amounts, defaultVatRate, invoices = [], onClose, onSave }: {
+export function InvoiceCreateModal({ customer, vehicles, initiallySelectedVehicleIds, amounts, defaultVatRate, invoices = [], passwordConnection, onClose, onSave }: {
   customer: Customer
   vehicles: Vehicle[]
   initiallySelectedVehicleIds?: string[]
   amounts: ReadonlyMap<string, number | null>
   defaultVatRate: number
   invoices?: ErpData['invoices']
+  passwordConnection?: NoticesConnection
   onClose: () => void
   onSave: (value: { customerId: string; vehicleIds: string[]; number: string; issueDate: string; paymentMethod?: PaymentMethod; vatRate?: number }) => void
 }) {
@@ -1525,50 +1528,80 @@ export function InvoiceCreateModal({ customer, vehicles, initiallySelectedVehicl
   }
 
   const [saveError, setSaveError] = useState('')
+  const [password, setPassword] = useState('')
+  const [verifying, setVerifying] = useState(false)
+  const pendingVerification = useRef<AbortController | null>(null)
+  const saveCurrent = useRef(onSave)
+  useLayoutEffect(() => { saveCurrent.current = onSave }, [onSave])
+  useLayoutEffect(() => () => pendingVerification.current?.abort(), [])
   const hasUnverifiedAmounts = selectedVehicleIds.some(id => amounts.get(id) == null)
   const matching = number.trim() ? invoices.filter(invoice => invoice.number.trim().toLowerCase() === number.trim().toLowerCase()) : []
-  const existing = matching.length === 1 ? matching[0] : undefined
-  const conflict = matching.length > 1 || !!(existing && (existing.customerId !== customer.id || existing.issueDate !== issueDate))
+  const existing = matching.length === 1 && matching[0].customerId === customer.id ? matching[0] : undefined
+  const conflict = matching.length > 0 && !existing
+  const invoiceDate = existing?.issueDate ?? issueDate
+  const invoicePayment = existing?.paymentMethod ?? paymentMethod
+  const invoiceVat = existing?.lines[0]?.vatRate ?? vatRate
   const selectedAmounts = selectedVehicleIds.map(id => amounts.get(id) ?? 0)
   const addedTaxable = round(selectedAmounts.reduce((sum, amount) => sum + amount, 0))
-  const addedVat = round(selectedAmounts.reduce((sum, amount) => sum + calculateVatAmount(amount, vatRate), 0))
+  const addedVat = round(selectedAmounts.reduce((sum, amount) => sum + calculateVatAmount(amount, invoiceVat), 0))
   const addedTotal = round(addedTaxable + addedVat)
-  const validVat = Number.isFinite(vatRate) && vatRate >= 0
+  const validVat = Number.isFinite(invoiceVat) && invoiceVat >= 0 && invoiceVat <= 100
 
-  const submit = (event: FormEvent) => {
+  const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (pendingVerification.current || !number.trim() || !selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat) return
     setSaveError('')
-    if (!number.trim() || !selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat) return
+    if (existing && (!passwordConnection || !password)) return
     if (existing && !window.confirm(`Confermi che il documento fiscale corrisponde al riepilogo? Fattura ${existing.number}: totale precedente ${money(existing.total)}, aggiunta ${money(addedTotal)}, nuovo totale ${money(round(existing.total + addedTotal))}. Non viene emesso né rettificato alcun documento fiscale automaticamente.`)) return
+    const controller = existing ? new AbortController() : undefined
     try {
-      onSave({ customerId: customer.id, vehicleIds: selectedVehicleIds, number: number.trim(), issueDate, paymentMethod, vatRate })
+      if (controller && passwordConnection) {
+        pendingVerification.current = controller
+        setVerifying(true)
+        const result = await productionRpc<{ ok: boolean; message?: string }>('production_private_password', {
+          p_company_id: passwordConnection.companyId, p_action: 'unlock', p_password: password,
+        }, passwordConnection.session, passwordConnection.config, undefined, controller.signal)
+        if (controller.signal.aborted) return
+        if (!result?.ok) throw new Error(result?.message || 'Password dei blocchi non corretta.')
+      }
+      saveCurrent.current({ customerId: customer.id, vehicleIds: selectedVehicleIds, number: number.trim(),
+        issueDate: invoiceDate, paymentMethod: invoicePayment, vatRate: invoiceVat })
     } catch (problem) {
-      setSaveError(problem instanceof Error ? problem.message : 'Registrazione fattura non riuscita.')
+      if (!controller?.signal.aborted) setSaveError(problem instanceof Error ? problem.message : 'Registrazione fattura non riuscita.')
+    } finally {
+      if (controller && !controller.signal.aborted) {
+        pendingVerification.current = null
+        setPassword('')
+        setVerifying(false)
+      }
     }
   }
 
   return <Modal title={`Nuova fattura · ${customer.name}`} onClose={onClose}>
     <form className="form-grid finance-form-grid" onSubmit={submit}>
-      <p>Per aggiungere vetture a una fattura aperta, inserisci lo stesso numero, cliente, data e condizioni di pagamento. Gli importi delle vetture vengono sommati.</p><label>Numero fattura<input value={number} onChange={(event) => setNumber(event.target.value)} required /></label>
-      <label>Data fattura<input type="date" value={issueDate} onChange={(event) => setIssueDate(event.target.value)} required /></label>
-      <label>Metodo pagamento<select value={paymentMethod} onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}>{paymentMethods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
-      <label>Aliquota IVA %<input type="number" min="0" step="0.01" value={vatRate} onChange={(event) => setVatRate(Number(event.target.value) || 0)} /></label>
+      <p>Per aggiungere vetture a una fattura aperta dello stesso cliente, inserisci il suo numero. Il gestionale riprende data, metodo di pagamento e IVA dal documento.</p><label>Numero fattura<input value={number} disabled={verifying} onChange={event => { setNumber(event.target.value); setPassword(''); setSaveError('') }} required /></label>
+      <label>Data fattura<input type="date" value={invoiceDate} readOnly={!!existing} onChange={(event) => setIssueDate(event.target.value)} required /></label>
+      <label>Metodo pagamento<select value={invoicePayment} disabled={!!existing} onChange={(event) => setPaymentMethod(event.target.value as PaymentMethod)}>{paymentMethods.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>
+      <label>Aliquota IVA %<input type="number" min="0" step="0.01" value={invoiceVat} readOnly={!!existing} onChange={(event) => setVatRate(Number(event.target.value) || 0)} /></label>
 
       <div className="form-section-title">Vetture da fatturare</div>
       <div className="finance-selection-list">
         {vehicles.map((vehicle) => {
           const amount = amounts.get(vehicle.id)
-          return <label key={vehicle.id} className="finance-checkbox"><input type="checkbox" checked={selectedVehicleIds.includes(vehicle.id)} onChange={() => toggleVehicle(vehicle.id)} />{vehicle.plate} · {vehicle.make} {vehicle.model} · {amount == null ? 'Imponibile o commessa da verificare' : money(amount)}</label>
+          return <label key={vehicle.id} className="finance-checkbox"><input type="checkbox" disabled={verifying} checked={selectedVehicleIds.includes(vehicle.id)} onChange={() => toggleVehicle(vehicle.id)} />{vehicle.plate} · {vehicle.make} {vehicle.model} · {amount == null ? 'Imponibile o commessa da verificare' : money(amount)}</label>
         })}
       </div>
 
-      {conflict && <p role="alert">Numero fattura già presente con cliente o data diversi, oppure ambiguo. Verifica il documento.</p>}
+      {conflict && <p role="alert">Il numero appartiene a un altro cliente oppure identifica più fatture. Verifica il documento.</p>}
       {!hasUnverifiedAmounts && validVat && <div>
         <p>Vetture selezionate: imponibile {money(addedTaxable)} · IVA {money(addedVat)} · totale {money(addedTotal)}</p>
         {existing && !conflict && <p>Fattura esistente: {money(existing.total)} · nuovo totale previsto: {money(round(existing.total + addedTotal))}. Verifica la corrispondenza con il documento fiscale prima di aggiungere le vetture.</p>}
       </div>}
+      {existing && <label>Password dei blocchi<input type="password" autoComplete="current-password"
+        required value={password} disabled={verifying || !passwordConnection} onChange={event => setPassword(event.target.value)} /></label>}
+      {existing && !passwordConnection && <p role="status">Per aggiungere vetture serve l’accesso del titolare e il collegamento al cloud.</p>}
       {saveError && <p role="alert">{saveError}</p>}
-      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={!selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat}>{existing ? 'Aggiungi alla fattura' : 'Crea fattura'}</button></div>
+      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={verifying || !selectedVehicleIds.length || hasUnverifiedAmounts || conflict || !validVat || (!!existing && (!password || !passwordConnection))}>{verifying ? 'Verifica password…' : existing ? 'Aggiungi alla fattura' : 'Crea fattura'}</button></div>
     </form>
   </Modal>
 }

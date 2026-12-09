@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { emptyData } from '../../services/erp'
 import { VehicleRibaModal } from './VehicleRibaModal'
@@ -154,4 +154,58 @@ it('registra una fattura e una distinta comuni alle due vetture selezionate nell
     number: 'R-100', total: 366, allocations: [{ invoiceId: billed.invoices[0].id, amount: 366 }],
     vehicleLinks: [{ vehicleId: 'v1', amount: 122 }, { vehicleId: 'v2', amount: 244 }],
   })
+})
+
+it('richiama data, pagamento e IVA della fattura già registrata e aggiunge una seconda vettura', async () => {
+  const liveProduction = await import('../../services/liveProduction')
+  const { InvoiceCreateModal } = await import('./FinancePage')
+  const { createInvoice } = await import('../../services/finance')
+  const data = structuredClone(emptyData)
+  data.customers = [{ id: 'c', name: 'Cliente prova', paymentDays: 30, usualPaymentMethod: 'Bonifico' }] as typeof data.customers
+  data.vehicles = ['first', 'second'].map(id => ({
+    id, plate: id, status: 'Consegnata', customerId: 'c', expectedRevenue: 100,
+  })) as typeof data.vehicles
+  const billed = createInvoice(data, {
+    customerId: 'c', vehicleIds: ['first'], number: 'F-200', issueDate: '2026-01-08', paymentMethod: 'R.I.B.A.', vatRate: 10,
+  })
+  const original = billed.invoices[0]
+  billed.customers[0].paymentDays = 90
+  const save = vi.fn<(next: typeof data) => void>()
+  const verify = vi.spyOn(liveProduction, 'productionRpc')
+    .mockResolvedValueOnce({ ok: false, message: 'Password errata' }).mockResolvedValueOnce({ ok: true })
+  const passwordConnection = {
+    companyId: 'company', session: { accessToken: 'test' }, config: { url: 'https://example.test', anonKey: 'key' },
+  } as Parameters<typeof InvoiceCreateModal>[0]['passwordConnection']
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  try {
+    render(<InvoiceCreateModal customer={billed.customers[0]} vehicles={[billed.vehicles[1]]}
+      amounts={new Map([['second', 100]])} defaultVatRate={22} invoices={billed.invoices} passwordConnection={passwordConnection}
+      onClose={vi.fn()} onSave={input => save(createInvoice(billed, input))} />)
+    fireEvent.change(screen.getByLabelText('Numero fattura'), { target: { value: 'f-200' } })
+    expect(screen.getByLabelText('Data fattura')).toHaveValue('2026-01-08')
+    expect(screen.getByLabelText('Metodo pagamento')).toHaveValue('R.I.B.A.')
+    expect(screen.getByLabelText('Aliquota IVA %')).toHaveValue(10)
+    const button = screen.getByRole('button', { name: 'Aggiungi alla fattura' })
+    expect(button).toBeDisabled()
+    const password = screen.getByLabelText('Password dei blocchi')
+    fireEvent.change(password, { target: { value: 'errata' } })
+    fireEvent.click(button)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Password errata')
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.change(password, { target: { value: 'prova-corretta' } })
+    fireEvent.click(button)
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(verify).toHaveBeenLastCalledWith('production_private_password', {
+      p_company_id: 'company', p_action: 'unlock', p_password: 'prova-corretta',
+    }, passwordConnection?.session, passwordConnection?.config, undefined, expect.any(AbortSignal))
+    const updated = save.mock.calls[0][0]
+    expect(updated.invoices).toHaveLength(1)
+    expect(updated.invoices[0]).toMatchObject({
+      id: original.id, dueDate: original.dueDate, total: 220,
+      lines: [{ vehicleId: 'first' }, { vehicleId: 'second' }],
+    })
+  } finally {
+    confirm.mockRestore()
+    verify.mockRestore()
+  }
 })
