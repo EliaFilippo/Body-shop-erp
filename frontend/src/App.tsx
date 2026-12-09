@@ -1335,6 +1335,7 @@ function App() {
           customer={invoiceCustomer}
           vehicles={invoiceVehicles}
           initiallySelectedVehicleIds={[selectedInvoiceVehicle.id]}
+          passwordConnection={deletionConnection}
           amounts={new Map(invoiceVehicles.map(vehicle => [vehicle.id, vehicleInvoiceTaxableAmount(data, vehicle)]))}
           defaultVatRate={data.financeSettings.defaultVatRate}
           invoices={data.invoices}

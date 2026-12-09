@@ -467,6 +467,7 @@ export function createInvoice(
   // payment on delivery for vehicles delivered on different days.
   const dueDates = vehicles.map((vehicle, index) => {
     const terms = agreedTerms[index]
+    if (!terms && existing) return existing.dueDate
     return (terms?.expectedCollectionDate || (terms?.atDelivery ? expectedPaymentDate(terms, vehicle.deliveryDate || vehicle.requestedDeliveryDate) : ''))
       || calculateDueDate(issueDate, terms?.days ?? customer.paymentDays ?? data.financeSettings.defaultPaymentDays, terms?.endOfMonth ?? customer.endOfMonth)
   })
