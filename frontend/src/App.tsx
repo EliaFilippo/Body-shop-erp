@@ -8,6 +8,7 @@ import type { ComponentProps } from 'react'
 import { DeliveryMarginSummary } from './features/workflow/DeliveryMarginSummary'
 import { ConeCustomerSummary } from './features/cones/ConeCustomerSummary'
 import { VehicleHistory } from './features/vehicles/VehicleHistory'
+import { VehicleDeleteDialog } from './features/vehicles/VehicleDeleteDialog'
 import { createInvoice, payableDueAlerts, vehicleInvoiceTaxableAmount, vehicleReadyForInvoice } from './services/finance'
 import { ribaVehicleOptions } from './services/vehicleRiba'
 import { practiceQueueEntries, type PracticeQueueEntry } from './services/practiceQueues'
@@ -655,6 +656,7 @@ function App() {
   const activeUser = getDefaultActiveUser(data.users)
   const [view, setView] = useState<View>('dashboard')
   const [invoiceVehicleId, setInvoiceVehicleId] = useState<string>()
+  const [deleteVehicleId, setDeleteVehicleId] = useState<string>()
   const [ribaVehicleId, setRibaVehicleId] = useState<string>()
   const [query, setQuery] = useState('')
   const [modal, setModal] = useState<
@@ -1163,16 +1165,16 @@ function App() {
   const invoiceCustomer = selectedInvoiceVehicle && customerById(selectedInvoiceVehicle.customerId)
   const selectedCostVehicle = costModal ? data.vehicles.find((vehicle) => vehicle.id === costModal.vehicleId) : undefined
   const duplicateVehicle = duplicateVehicleId ? data.vehicles.find((vehicle) => vehicle.id === duplicateVehicleId) : undefined
+  const deletionConnection = cloudConfig && cloudSession && cloudReady && cloudMembership?.role === 'owner'
+    ? { config: cloudConfig, session: cloudSession, companyId: cloudMembership.companyId }
+    : undefined
+  const deletionVehicle = data.vehicles.find(vehicle => vehicle.id === deleteVehicleId)
   const removeVehicle = (id: string) => {
-    if (!window.confirm('Eliminare definitivamente questa vettura?')) return
-    try {
-      allowCountReductionRef.current = true
-      setData(deleteVehicle(data, id))
-      setError('')
-    } catch (problem) {
-      allowCountReductionRef.current = false
-      setError(problem instanceof Error ? problem.message : 'Operazione non riuscita.')
-    }
+    const next = deleteVehicle(data, id)
+    allowCountReductionRef.current = true
+    setData(next)
+    setDeleteVehicleId(undefined)
+    setError('')
   }
   const renderVehicleActions = (vehicle: Vehicle) => {
     if (!vehicleBillingActions) return null
@@ -1182,7 +1184,9 @@ function App() {
       <button type="button" onClick={() => setCostModal({ vehicleId: vehicle.id })}>Costi</button>
       <button type="button" className={ready && !invoiced ? 'invoice-ready' : undefined} disabled={!ready || invoiced} onClick={() => setInvoiceVehicleId(vehicle.id)}>{invoiced ? 'Fatturata' : 'Fattura'}</button>
       <button type="button" className={ribaPending ? 'invoice-ready' : undefined} onClick={() => setRibaVehicleId(vehicle.id)}>{ribaPending ? 'Ri.Ba. da caricare' : ribaLoaded ? 'Ri.Ba. caricata' : 'Ri.Ba.'}</button>
-      <button type="button" className="danger" onClick={() => removeVehicle(vehicle.id)}>Elimina</button>
+      <button type="button" className="danger" disabled={!deletionConnection || invoiced}
+        title={invoiced ? 'Vettura già fatturata' : !deletionConnection ? 'Richiede accesso del titolare e collegamento al cloud' : 'Richiede la password dei blocchi'}
+        onClick={() => setDeleteVehicleId(vehicle.id)}>Elimina</button>
     </div>
   }
   const openSettings = () => {
@@ -1190,6 +1194,7 @@ function App() {
   }
   const goToView = (nextView: View) => {
     setMenu(false)
+    setDeleteVehicleId(undefined)
     setQuery('')
     if (view === 'cones' || view === 'vehicles') { setInvoiceVehicleId(undefined); setRibaVehicleId(undefined) }
     setView(nextView)
@@ -1583,6 +1588,10 @@ function App() {
         setError(message)
       }
     }} setError={setError} />}
+    {deletionVehicle && deletionConnection && <VehicleDeleteDialog
+      key={`${deletionConnection.companyId}:${deletionConnection.session.userId}:${deletionVehicle.id}`}
+      plate={deletionVehicle.plate} connection={deletionConnection}
+      onClose={() => setDeleteVehicleId(undefined)} onDelete={() => removeVehicle(deletionVehicle.id)} />}
     {selectedCostVehicle && <VehicleCostModal vehicle={selectedCostVehicle} data={data} onClose={() => setCostModal(null)} onSave={(entry) => {
       setData(addVehicleCostEntry(data, selectedCostVehicle.id, entry))
       setNotice(`Costo commessa registrato per ${selectedCostVehicle.plate}.`)
