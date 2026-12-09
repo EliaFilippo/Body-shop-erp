@@ -8,6 +8,7 @@ import type { ComponentProps } from 'react'
 import { DeliveryMarginSummary } from './features/workflow/DeliveryMarginSummary'
 import { ConeCustomerSummary } from './features/cones/ConeCustomerSummary'
 import { VehicleHistory } from './features/vehicles/VehicleHistory'
+import { indexVehicleJobs, isArchivedVehicle } from './services/vehicleArchive'
 import { VehicleDeleteDialog } from './features/vehicles/VehicleDeleteDialog'
 import { createInvoice, payableDueAlerts, vehicleInvoiceTaxableAmount, vehicleReadyForInvoice } from './services/finance'
 import { ribaVehicleOptions } from './services/vehicleRiba'
@@ -1163,6 +1164,17 @@ function App() {
   const vehicleBillingActions = useMemo(() => view === 'vehicles' || view === 'cones' ? getVehicleBillingActions(data) : null, [data, view])
   const selectedInvoiceVehicle = view === 'vehicles' || view === 'cones' ? data.vehicles.find(vehicle => vehicle.id === invoiceVehicleId) : undefined
   const invoiceCustomer = selectedInvoiceVehicle && customerById(selectedInvoiceVehicle.customerId)
+  const archivedVehicleIds = useMemo(() => {
+    if (view !== 'vehicles' || (!invoiceVehicleId && !ribaVehicleId)) return undefined
+    const jobsFor = indexVehicleJobs(data.jobs ?? [])
+    return new Set(data.vehicles.filter(vehicle => isArchivedVehicle(data.plannerSettings, vehicle, jobsFor(vehicle))).map(vehicle => vehicle.id))
+  }, [data.vehicles, data.jobs, data.plannerSettings, view, invoiceVehicleId, ribaVehicleId])
+  const invoiceVehicles = selectedInvoiceVehicle ? [selectedInvoiceVehicle, ...data.vehicles.filter(vehicle => {
+    if (!archivedVehicleIds?.has(vehicle.id) || vehicle.id === selectedInvoiceVehicle.id
+      || vehicle.customerId !== selectedInvoiceVehicle.customerId) return false
+    const billing = vehicleBillingActions?.(vehicle)
+    return billing?.ready && !billing.invoiced
+  })] : []
   const selectedCostVehicle = costModal ? data.vehicles.find((vehicle) => vehicle.id === costModal.vehicleId) : undefined
   const duplicateVehicle = duplicateVehicleId ? data.vehicles.find((vehicle) => vehicle.id === duplicateVehicleId) : undefined
   const deletionConnection = cloudConfig && cloudSession && cloudReady && cloudMembership?.role === 'owner'
@@ -1321,8 +1333,9 @@ function App() {
         {selectedInvoiceVehicle && invoiceCustomer && <InvoiceCreateModal
           key={selectedInvoiceVehicle.id}
           customer={invoiceCustomer}
-          vehicles={[selectedInvoiceVehicle]}
-          amounts={new Map([[selectedInvoiceVehicle.id, vehicleInvoiceTaxableAmount(data, selectedInvoiceVehicle)]])}
+          vehicles={invoiceVehicles}
+          initiallySelectedVehicleIds={[selectedInvoiceVehicle.id]}
+          amounts={new Map(invoiceVehicles.map(vehicle => [vehicle.id, vehicleInvoiceTaxableAmount(data, vehicle)]))}
           defaultVatRate={data.financeSettings.defaultVatRate}
           invoices={data.invoices}
           onClose={() => setInvoiceVehicleId(undefined)}
@@ -1334,7 +1347,7 @@ function App() {
             setNotice(`Fattura ${input.number} registrata correttamente.`)
           }}
         />}
-        {(view === 'cones' || view === 'vehicles') && ribaVehicleId && <VehicleRibaModal key={ribaVehicleId} data={data} vehicleId={ribaVehicleId}
+        {(view === 'cones' || view === 'vehicles') && ribaVehicleId && <VehicleRibaModal key={ribaVehicleId} data={data} vehicleId={ribaVehicleId} allowedVehicleIds={archivedVehicleIds}
           onClose={() => setRibaVehicleId(undefined)}
           onAddBank={bank => setData(current => ({ ...current, bankAccounts: [...current.bankAccounts, bank] }))}
           onSave={next => { setData(next); setRibaVehicleId(undefined); setNotice('RIBA aggiornata in R.I.B.A. e anticipi.') }} />}
@@ -2076,6 +2089,8 @@ function pendingInvoiceRibaVehicleIds(data: ErpData) {
 }
 
 function getVehicleBillingActions(billingData: ErpData) {
+  const invoicedVehicleIds = new Set(billingData.invoices.filter(invoice => invoice.status !== 'Stornata')
+    .flatMap(invoice => [invoice.vehicleId, ...invoice.lines.map(line => line.vehicleId)]))
   const pendingRibaIds = pendingInvoiceRibaVehicleIds(billingData)
   const invoices = new Map(billingData.invoices.map(invoice => [invoice.id, invoice]))
   const loadedRibaIds = new Set<string>()
@@ -2095,7 +2110,7 @@ function getVehicleBillingActions(billingData: ErpData) {
 
   return (vehicle: Vehicle) => {
     const ready = vehicleReadyForInvoice(billingData, vehicle)
-    const invoiced = Boolean(vehicle.invoiceId) || vehicle.billingStatus === 'Fatturata'
+    const invoiced = Boolean(vehicle.invoiceId) || vehicle.billingStatus === 'Fatturata' || invoicedVehicleIds.has(vehicle.id)
     const ribaPending = pendingRibaIds.has(vehicle.id)
     const ribaLoaded = !pendingRibaIds.has(vehicle.id) && loadedRibaIds.has(vehicle.id)
     return { ready, invoiced, ribaPending, ribaLoaded }

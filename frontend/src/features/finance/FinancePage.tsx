@@ -1504,9 +1504,10 @@ function CustomerTermsModal({ customer, defaultPaymentDays, onClose, onSave }: {
   </Modal>
 }
 
-export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate, invoices = [], onClose, onSave }: {
+export function InvoiceCreateModal({ customer, vehicles, initiallySelectedVehicleIds, amounts, defaultVatRate, invoices = [], onClose, onSave }: {
   customer: Customer
   vehicles: Vehicle[]
+  initiallySelectedVehicleIds?: string[]
   amounts: ReadonlyMap<string, number | null>
   defaultVatRate: number
   invoices?: ErpData['invoices']
@@ -1517,7 +1518,7 @@ export function InvoiceCreateModal({ customer, vehicles, amounts, defaultVatRate
   const [issueDate, setIssueDate] = useState(today())
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(customer.usualPaymentMethod ?? 'Bonifico')
   const [vatRate, setVatRate] = useState(defaultVatRate)
-  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>(vehicles.map((vehicle) => vehicle.id))
+  const [selectedVehicleIds, setSelectedVehicleIds] = useState<string[]>(() => initiallySelectedVehicleIds ?? vehicles.map(vehicle => vehicle.id))
 
   const toggleVehicle = (vehicleId: string) => {
     setSelectedVehicleIds((prev) => prev.includes(vehicleId) ? prev.filter((id) => id !== vehicleId) : [...prev, vehicleId])
