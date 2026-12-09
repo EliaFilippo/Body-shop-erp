@@ -2048,7 +2048,7 @@ function calculateGoalProgress(data, today = romeDate.format(/* @__PURE__ */ new
     const invoiced = billed.reduce((sum, entry) => includes(entry.date) ? sum + entry.amount : sum, 0);
     const target = cents2(goal) / 100;
     const produced = recognized.reduce((sum, entry) => sum + entry.producedCents, 0) / 100;
-    const revenueGoal = label === "Mese" ? Math.max(0, settings.monthlyRevenueGoal || 0) : null;
+    const revenueGoal = label === "Mese" ? Math.max(0, (settings.monthlyRevenueGoalMode === "custom" ? settings.monthlyRevenueGoalManual ?? settings.monthlyRevenueGoal : settings.monthlyRevenueGoal) || 0) : null;
     return {
       label,
       produced,
