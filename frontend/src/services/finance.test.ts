@@ -428,6 +428,44 @@ describe('cumulative invoice safeguards (#255)', () => {
     expect(JSON.stringify(data)).toBe(before)
   })
 
+  it('adds a vehicle to an invoice with an existing RiBa, linking a pending share without counting it twice', () => {
+    const data = fixture()
+    const invoiceId = data.invoices[0].id
+    const input = {
+      number: 'RIBA-EXISTING', bankAccountId: 'b1', presentationDate: '2026-03-01',
+      dueDate: '2026-03-31', collectionDate: '2026-03-31',
+      selections: [{ key: `${invoiceId}|1`, amount: 600 }, { key: 'vehicle|2', amount: 400 }],
+      mode: 'maturity' as const, advanceDate: '', fees: 0, interest: 0,
+    }
+    const linked = createVehicleRiba(data, input)
+    const previousAllocation = linked.ribaBatches[0].allocations[0]
+    const billed = createInvoice(linked, { ...request, taxableOverrides: { '2': 500 } })
+    expect(billed.invoices[0]).toMatchObject({ id: invoiceId, total: 1830, ribaAllocatedAmount: 1000 })
+    expect(billed.ribaBatches[0]).toMatchObject({
+      id: linked.ribaBatches[0].id, total: 1000, pendingVehicleLinks: [],
+      allocations: [{ ...previousAllocation, amount: 1000 }],
+      vehicleLinks: [{ vehicleId: '1', amount: 600 }, { vehicleId: '2', amount: 400 }],
+    })
+    expect(billed.bankAccounts).toEqual(linked.bankAccounts)
+    expect(billed.vehicles[1].expectedRevenue).toBe(linked.vehicles[1].expectedRevenue)
+    const settled = settleRibaBatch(billed, billed.ribaBatches[0].id, '2026-03-31')
+    expect(settled.invoices[0]).toMatchObject({ collectedAmount: 1000, ribaAllocatedAmount: 0 })
+  })
+
+  it('keeps an existing RiBa unchanged when the added vehicle has no pending share', () => {
+    const data = fixture()
+    const invoiceId = data.invoices[0].id
+    const linked = createVehicleRiba(data, {
+      number: 'RIBA-EXISTING', bankAccountId: 'b1', presentationDate: '2026-03-01',
+      dueDate: '2026-03-31', collectionDate: '2026-03-31',
+      selections: [{ key: `${invoiceId}|1`, amount: 600 }],
+      mode: 'maturity', advanceDate: '', fees: 0, interest: 0,
+    })
+    const billed = createInvoice(linked, request)
+    expect(billed.ribaBatches).toEqual(linked.ribaBatches)
+    expect(billed.invoices[0]).toMatchObject({ id: invoiceId, total: 2440, ribaAllocatedAmount: 600 })
+  })
+
   it('does not alter a bank-linked invoice even if its status or allocation summary is stale', () => {
     const data = fixture()
     const invoiceId = data.invoices[0].id

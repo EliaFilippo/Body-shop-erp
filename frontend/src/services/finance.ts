@@ -409,10 +409,18 @@ export function vehicleInvoiceTaxableAmount(data: Pick<ErpData, 'jobs'>, vehicle
   return Number.isFinite(amount) && amount > 0 ? amount : null
 }
 
-export function createInvoice(
-  data: ErpData,
-  input: { customerId: string; vehicleIds: string[]; number: string; issueDate: string; paymentMethod?: PaymentMethod; vatRate?: number; notes?: string },
-): ErpData {
+export interface CreateInvoiceInput {
+  customerId: string
+  vehicleIds: string[]
+  number: string
+  issueDate: string
+  paymentMethod?: PaymentMethod
+  vatRate?: number
+  notes?: string
+  taxableOverrides?: Record<string, number>
+}
+
+export function createInvoice(data: ErpData, input: CreateInvoiceInput): ErpData {
   const customer = data.customers.find((item) => item.id === input.customerId)
   if (!customer) throw new Error('Cliente non trovato.')
   if (!input.number.trim()) throw new Error('Il numero fattura è obbligatorio.')
@@ -421,14 +429,16 @@ export function createInvoice(
   if (matchingInvoices.length > 1) throw new Error('Numero fattura ambiguo: verifica i documenti esistenti.')
   const existing = matchingInvoices[0]
   if (existing && (existing.customerId !== input.customerId || existing.issueDate !== input.issueDate || ['Incassata','Stornata','Insoluta','Contestata'].includes(existing.status))) throw new Error('La fattura esistente deve avere lo stesso cliente e data ed essere ancora aperta.')
-  // A cumulative registration must not rewrite a settled or bank-linked
-  // document. In particular, linkPendingRibaToInvoice cannot safely merge
-  // new pending links into existing allocations or receipts.
-  if (existing && (existing.collectedAmount !== 0 || existing.ribaAllocatedAmount !== 0 ||
-    !['Da incassare', 'Scaduta'].includes(existing.status) ||
+  const openAllocations = existing ? data.ribaBatches.flatMap(batch =>
+    ['Presentata', 'Anticipata'].includes(batch.status)
+      ? batch.allocations.filter(allocation => allocation.invoiceId === existing.id)
+      : [],
+  ) : []
+  const allocated = roundMoney(openAllocations.reduce((sum, allocation) => sum + allocation.amount, 0))
+  if (existing && (existing.collectedAmount !== 0 || existing.ribaAllocatedAmount !== allocated ||
+    allocated > existing.total ||
+    !['Da incassare', 'Scaduta', 'Parzialmente inserita in R.I.B.A.', 'Inserita in R.I.B.A.', 'Anticipata'].includes(existing.status) ||
     existing.quoteId || existing.acceptanceId ||
-    data.ribaBatches.some(batch => batch.allocations.some(allocation => allocation.invoiceId === existing.id) ||
-      (batch.vehicleLinks ?? []).some(link => link.invoiceId === existing.id)) ||
     data.financialEvents.some(event => event.invoiceId === existing.id && event.type !== 'Fattura emessa'))) {
     throw new Error('Fattura con movimenti o documento collegato: verifica prima di aggiungere altre vetture.')
   }
@@ -451,7 +461,12 @@ export function createInvoice(
     throw new Error('Imponibile o IVA della fattura esistente incompatibili: verifica il documento.')
   }
   const lines = vehicles.map((vehicle) => {
-    const taxableAmount = vehicleInvoiceTaxableAmount(data, vehicle)
+    const override = input.taxableOverrides?.[vehicle.id]
+    if (override !== undefined && (!Number.isFinite(override) || override <= 0 ||
+      roundMoney(override) !== override || vehicleInvoiceJobs(data, vehicle).length > 1)) {
+      throw new Error(`Controlla l’imponibile e la commessa della vettura ${vehicle.plate} prima di fatturare.`)
+    }
+    const taxableAmount = override ?? vehicleInvoiceTaxableAmount(data, vehicle)
     if (taxableAmount === null) throw new Error(`Controlla l’imponibile e la commessa della vettura ${vehicle.plate} prima di fatturare.`)
     const vatAmount = roundMoney(taxableAmount * vatRate / 100)
     return { id: id(), vehicleId: vehicle.id, description: `${vehicle.plate} · ${vehicle.make} ${vehicle.model}`, taxableAmount, vatRate, vatAmount, total: roundMoney(taxableAmount + vatAmount) }
@@ -482,25 +497,26 @@ export function createInvoice(
     status: 'Da incassare', notes: input.notes?.trim() ?? '', createdAt: timestamp, updatedAt: timestamp,
   }
   if (existing && (existing.paymentMethod !== invoice.paymentMethod || existing.dueDate !== invoice.dueDate)) throw new Error('La fattura esistente ha condizioni di pagamento diverse.')
-  const merged: Invoice = existing ? {...existing, lines: [...existing.lines, ...invoice.lines], taxableAmount: roundMoney(existing.taxableAmount + taxableAmount), vatAmount: roundMoney(existing.vatAmount + vatAmount), total: roundMoney(existing.total + total), status: existing.ribaAllocatedAmount > 0 ? 'Parzialmente inserita in R.I.B.A.' : 'Da incassare', updatedAt: timestamp} : invoice
+  const merged: Invoice = existing ? {...existing, lines: [...existing.lines, ...invoice.lines], taxableAmount: roundMoney(existing.taxableAmount + taxableAmount), vatAmount: roundMoney(existing.vatAmount + vatAmount), total: roundMoney(existing.total + total), status: existing.status === 'Anticipata' ? 'Anticipata' : existing.ribaAllocatedAmount > 0 ? 'Parzialmente inserita in R.I.B.A.' : 'Da incassare', updatedAt: timestamp} : invoice
   return linkPendingRibaToInvoice({
     ...data,
     invoices: [merged, ...data.invoices.filter(item => item.id !== merged.id)],
     vehicles: data.vehicles.map((vehicle) => input.vehicleIds.includes(vehicle.id) ? { ...vehicle, invoiceId: merged.id, billingStatus: 'Fatturata' } : vehicle),
     financialEvents: [event({ type: 'Fattura emessa', date: issueDate, amount: total, customerId: customer.id, invoiceId: merged.id, note: `Fattura ${invoice.number}${existing ? ' · aggiunta vetture' : ''}` }), ...data.financialEvents],
-  }, merged.id)
+  }, merged.id, new Set(input.vehicleIds))
 }
 
-export function linkPendingRibaToInvoice(data: ErpData, invoiceId: string): ErpData {
+export function linkPendingRibaToInvoice(data: ErpData, invoiceId: string, vehicleIds?: ReadonlySet<string>): ErpData {
   const invoice = data.invoices.find(item => item.id === invoiceId)
   if (!invoice) return data
   const remainingByVehicle = new Map<string, number>()
   for (const line of invoice.lines) {
+    if (vehicleIds && !vehicleIds.has(line.vehicleId)) continue
     remainingByVehicle.set(line.vehicleId, roundMoney((remainingByVehicle.get(line.vehicleId) ?? 0) + line.total))
   }
   let collected = 0
   let allocated = 0
-  let advanced = false
+  let advanced = invoice.status === 'Anticipata'
   const ribaBatches = data.ribaBatches.map(batch => {
     if (batch.status === 'Stornata' || batch.status === 'Insoluta') return batch
     const matching = (batch.pendingVehicleLinks ?? []).filter(link => remainingByVehicle.has(link.vehicleId))
@@ -514,15 +530,27 @@ export function linkPendingRibaToInvoice(data: ErpData, invoiceId: string): ErpD
     if (batch.status === 'Chiusa') collected = roundMoney(collected + amount)
     else allocated = roundMoney(allocated + amount)
     if (batch.status === 'Anticipata') advanced = true
+    const previous = batch.allocations.find(allocation => allocation.invoiceId === invoiceId)
+    if (previous && !batch.vehicleLinks?.some(link => link.invoiceId === invoiceId)) {
+      throw new Error('La distinta contiene una quota fattura senza dettaglio per targa. Verifica la distinta prima di collegare la nuova vettura.')
+    }
+    const allocations = previous
+      ? batch.allocations.map(allocation => allocation === previous
+        ? { ...allocation, amount: roundMoney(allocation.amount + amount) }
+        : allocation)
+      : [...batch.allocations, { id: id(), invoiceId, amount }]
     return {
       ...batch,
-      allocations: [...batch.allocations, { id: id(), invoiceId, amount }],
+      allocations,
       vehicleLinks: [...(batch.vehicleLinks ?? []), ...matching.map(link => ({ ...link, invoiceId }))],
       pendingVehicleLinks: batch.pendingVehicleLinks?.filter(link => !remainingByVehicle.has(link.vehicleId)),
       updatedAt: now(),
     }
   })
   if (!collected && !allocated) return data
+  collected = roundMoney(invoice.collectedAmount + collected)
+  allocated = roundMoney(invoice.ribaAllocatedAmount + allocated)
+  if (roundMoney(collected + allocated) > invoice.total) throw new Error('Le quote RiBa superano il totale della fattura.')
   const status: Invoice['status'] = collected >= invoice.total ? 'Incassata'
     : advanced ? 'Anticipata'
     : allocated >= roundMoney(invoice.total - collected) ? 'Inserita in R.I.B.A.'
