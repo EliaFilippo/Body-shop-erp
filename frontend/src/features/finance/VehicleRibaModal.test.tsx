@@ -185,6 +185,10 @@ it('richiama data, pagamento e IVA della fattura già registrata e aggiunge una 
     expect(screen.getByLabelText('Data fattura')).toHaveValue('2026-01-08')
     expect(screen.getByLabelText('Metodo pagamento')).toHaveValue('R.I.B.A.')
     expect(screen.getByLabelText('Aliquota IVA %')).toHaveValue(10)
+    fireEvent.click(screen.getByRole('button', { name: 'Modifica imponibili con password' }))
+    const price = screen.getByLabelText('Imponibile second (IVA esclusa)')
+    fireEvent.change(price, { target: { value: '150' } })
+    fireEvent.blur(price)
     const button = screen.getByRole('button', { name: 'Aggiungi alla fattura' })
     expect(button).toBeDisabled()
     const password = screen.getByLabelText('Password dei blocchi')
@@ -201,8 +205,8 @@ it('richiama data, pagamento e IVA della fattura già registrata e aggiunge una 
     const updated = save.mock.calls[0][0]
     expect(updated.invoices).toHaveLength(1)
     expect(updated.invoices[0]).toMatchObject({
-      id: original.id, dueDate: original.dueDate, total: 220,
-      lines: [{ vehicleId: 'first' }, { vehicleId: 'second' }],
+      id: original.id, dueDate: original.dueDate, total: 275,
+      lines: [{ vehicleId: 'first' }, { vehicleId: 'second', taxableAmount: 150 }],
     })
   } finally {
     confirm.mockRestore()
