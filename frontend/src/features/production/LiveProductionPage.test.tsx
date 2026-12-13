@@ -18,6 +18,31 @@ beforeEach(() => {
 afterEach(() => { cleanup();localStorage.clear();history.replaceState(null,'','/'); sessionStorage.clear(); vi.unstubAllGlobals() })
 
 describe('profilo tablet', () => {
+  it('mostra il tempo assegnato e il tempo personale di ogni fase, anche dopo il visto', async () => {
+    mocked.rpc.mockImplementation(async (name: string) => {
+      if (name === 'production_phase_notices_action') return []
+      return { companyId: 'c1', role: 'production', operatorName: 'Mario', serverNow: new Date().toISOString(), members: [],
+        jobs: [{ jobId: 'j1', plate: 'AA123BB', number: '1', operators: [], phases: [
+          { id: 'paint', name: 'Verniciatura', status: 'Completata', checkedBy: 'Mario',
+            checkedAt: '2026-12-13T21:13:00Z', standardClock: { label: 'Verniciatura e stuccatura', totalMinutes: 45 },
+            sharedAssignedTime: true, operatorTimes: [{ operatorId: 'm', name: 'Mario', seconds: 1140, running: false }] },
+          { id: 'touch', name: 'Ritocchi', status: 'Bloccata', standardClock: { label: 'Ritocchi', totalMinutes: 10 }, operatorTimes: [] },
+          { id: 'delivery', name: 'Consegna', status: 'Bloccata', operatorTimes: [] },
+        ] }],
+      }
+    })
+    const { unmount } = render(<LiveProductionPage />)
+    const phases = await screen.findByRole('region', { name: 'Fasi di AA123BB' })
+    const [paint, touch, delivery] = within(phases).getAllByRole('listitem')
+    expect(paint).toHaveTextContent('Tempo assegnato dall’ufficio: 0:45:00 · Condiviso tra fasi')
+    expect(paint).toHaveTextContent('Tempo utilizzato da te: 0:19:00')
+    expect(paint).toHaveTextContent('Visto di Mario')
+    expect(touch).toHaveTextContent('Tempo assegnato dall’ufficio: 0:10:00')
+    expect(touch).toHaveTextContent('Tempo utilizzato da te: 0:00:00')
+    expect(delivery).toHaveTextContent('Tempo assegnato dall’ufficio: Non assegnato')
+    unmount()
+  })
+
   it('shows tasks, personal hours and the identity of the phase signer before advancing to the next phase', async () => {
     let checked = false
     let delayRead = false

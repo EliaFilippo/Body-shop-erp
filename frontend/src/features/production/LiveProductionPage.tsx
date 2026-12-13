@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CloudAuthSession } from '../../services/cloudAuth'
 import { getCloudAuthConfig, signInWithPassword, signOutCloud } from '../../services/cloudAuth'
 import { loadProductionArchive, type ProductionArchiveSnapshot } from '../../services/productionArchive'
-import { syncConfirmedProductionJobs, liveTimeAlert, liveCountdown, prepareLiveJob, productionRpc, type LiveFeed } from '../../services/liveProduction'
+import { syncConfirmedProductionJobs, liveTimeAlert, liveCountdown, prepareLiveJob, productionRpc, type LiveFeed, type LivePhase } from '../../services/liveProduction'
 import './liveProduction.css'
 import { EmployeeHours, HoursTotals } from './EmployeeHours'
 import { MonthlyEmployeeHours } from './MonthlyEmployeeHours'
@@ -25,6 +25,25 @@ const clockText = (seconds: number | null) => {
   if (seconds === null) return '—'
   const value = Math.max(0, Math.floor(seconds))
   return `${Math.floor(value / 3600)}:${String(Math.floor(value / 60) % 60).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`
+}
+
+function PhaseTimes({ phase, elapsed, office }: { phase: LivePhase; elapsed: number; office: boolean }) {
+  const standard = phase.standardClock
+  const assigned = standard && standard.totalMinutes > 0 ? Math.round(standard.totalMinutes * 60) : null
+  const operatorTimes = phase.operatorTimes ?? []
+  const used = operatorTimes.map(time => ({
+    ...time, duration: clockText(time.seconds + (time.running ? elapsed : 0)),
+  }))
+
+  return <>
+    <p>Tempo assegnato dall’ufficio: <strong>{assigned === null ? 'Non assegnato' : clockText(assigned)}</strong>
+      {assigned !== null && phase.sharedAssignedTime && <> · Condiviso tra fasi{standard?.label && ` (${standard.label})`}</>}
+    </p>
+    {!office && <p>Tempo utilizzato da te: <strong>{used[0]?.duration ?? (phase.operatorTimes ? clockText(0) : 'Da aggiornare')}</strong></p>}
+    {office && <p>Tempo utilizzato per operatore: <strong>{used.length
+      ? used.map(time => `${time.name} · ${time.duration}`).join(', ')
+      : phase.operatorTimes ? 'Nessun tempo registrato' : 'Da aggiornare'}</strong></p>}
+  </>
 }
 
 export function LiveProductionPage() {
@@ -308,6 +327,7 @@ export function LiveProductionPage() {
               <p>{availablePhases[0] ? `Prossima fase da completare: ${phaseDisplayName(availablePhases[0].name)}` : 'Nessuna fase aperta e disponibile'}</p>
               <ol>{job.phases.filter(p => !p.notRequired || (manual && p.id === selected) || (p.id === job.ownPhaseId && ['running','paused'].includes(job.ownStatus ?? ''))).map(phase => <li key={phase.id}>
                 <strong>{phase.status === 'Completata' ? '✓ ' : ''}{phaseDisplayName(phase.name)}{phase.notRequired||phase.manualExtra ? ' · non prevista nel preventivo' : ''}</strong>
+                <PhaseTimes phase={phase} office={feed.role !== 'production'} elapsed={stale ? 0 : (performance.now() - lastSample.current) / 1000} />
                 {!phase.notRequired && !phase.manualExtra && phase.clock && phase.name !== 'Consegna' && <p>{phase.standardClock ? 'Tempo standard residuo' : 'Tempo residuo per te'}: {!stale && phase.standardClock && liveCountdown({ ...job, ...phase.standardClock }, (performance.now() - lastSample.current) / 1000).overrunSeconds > 0 ? `+${clockText(liveCountdown({ ...job, ...phase.standardClock }, (performance.now() - lastSample.current) / 1000).overrunSeconds)} oltre il previsto` : stale ? 'Da aggiornare' : (liveCountdown({ ...job, ...(phase.standardClock ?? phase.clock) }, (performance.now() - lastSample.current) / 1000).individualSeconds === null ? 'Da configurare' : clockText(liveCountdown({ ...job, ...(phase.standardClock ?? phase.clock) }, (performance.now() - lastSample.current) / 1000).individualSeconds))}</p>}
                 {phase.checkedBy && phase.checkedAt ? <p>Visto di {phase.checkedBy} · {new Date(phase.checkedAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}</p>
                   : <p>{phase.status === 'Completata' ? 'Completata nel gestionale · visto non registrato' : phase.status}</p>}
