@@ -1,3 +1,4 @@
+import { compareCustomerNames } from '../../services/customerOrder'
 import { estimatePdfFile, downloadEstimatePdf } from '../../services/estimatePdf'
 import { DeliveryForecastPanel } from '../../components/DeliveryForecastPanel'
 import type { VehicleWork } from '../../services/productionPlanningState'
@@ -135,7 +136,7 @@ export function FastEstimateEditor({data,livePrograms,vehicleWork,initial,onDone
     <VehiclePresenceButton present={presentInShop} onChange={setPresentInShop}/>
     <label>Targa<input required minLength={5} readOnly={Boolean(initial)} value={plate} list="fast-plates" autoComplete="off" onChange={e=>{setPlate(e.target.value.toUpperCase());setWhatsappPhone(null);setTermsOverride(null);setError('')}}/></label>
     <datalist id="fast-plates">{data.vehicles.map(v=><option value={v.plate} key={v.id}>{data.customers.find(c=>c.id===v.customerId)?.name}</option>)}</datalist>
-    {owner?<p>Cliente riconosciuto: <strong>{owner.name}</strong></p>:<label>Cliente<select required value={customerId} onChange={e=>{setCustomerId(e.target.value);setWhatsappPhone(null);setTermsOverride(null)}}><option value="">Scegli cliente</option><option value="new">+ Nuovo cliente</option>{data.customers.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
+    {owner?<p>Cliente riconosciuto: <strong>{owner.name}</strong></p>:<label>Cliente<select required value={customerId} onChange={e=>{setCustomerId(e.target.value);setWhatsappPhone(null);setTermsOverride(null)}}><option value="">Scegli cliente</option><option value="new">+ Nuovo cliente</option>{[...data.customers].sort(compareCustomerNames).map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
     {!owner&&customerId==='new'&&<><label>Nome nuovo cliente<input required value={name} onChange={e=>setName(e.target.value)}/></label><label>Telefono nuovo cliente<input required type="tel" value={phone} onChange={e=>setPhone(e.target.value)}/></label></>}
    </div>
    <section className="panel"><h3>Aggiungi un pannello</h3><label>Pannello<select value={panelId} onChange={e=>setPanelId(e.target.value)}><option value="">Scegli il pezzo preciso</option>{QUOTE_PANELS.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>

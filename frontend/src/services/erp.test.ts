@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Customer, ErpData, Vehicle } from '../types'
-import { addVehicle, addVehicleCostEntry, changeVehicleStatus, createVehicle, defaultPlannerSettings, deleteCustomer, deleteVehicle, moveVehicleCone, normalizePlate, updateCustomer, updateVehicle } from './erp'
+import { addVehicle, addVehicleCostEntry, updateVehicleCostPrice, changeVehicleStatus, createVehicle, defaultPlannerSettings, deleteCustomer, deleteVehicle, moveVehicleCone, normalizePlate, updateCustomer, updateVehicle } from './erp'
 
 const customer: Customer = {
   id: 'customer-1', type: 'Privato', name: 'Mario Rossi', phone: '123',
@@ -279,6 +279,13 @@ describe('anagrafiche operative', () => {
     expect(updated.costEntries).toHaveLength(1)
     expect(updated.costHistory?.[0]).toMatchObject({ action: 'aggiunta', newValue: expect.stringContaining('Paraurti') })
     expect(updated.actualMargin).toBe(-180)
+    const entryId = updated.costEntries![0].id
+    const corrected = updateVehicleCostPrice(result, 'a', entryId, 120)
+    expect(corrected.vehicles[0].costEntries).toEqual([
+      expect.objectContaining({ id: entryId, unitCost: 120, total: 120, usedAt: '2026-08-01' }),
+    ])
+    expect(corrected.vehicles[0].actualMargin).toBe(-120)
+    expect(corrected.vehicles[0].costHistory?.map(entry => entry.action)).toEqual(['modifica', 'aggiunta'])
   })
 })
 

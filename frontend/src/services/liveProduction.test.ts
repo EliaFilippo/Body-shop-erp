@@ -73,6 +73,19 @@ describe('tablet budget clock', () => {
     expect(updated).toMatchObject({ workedSeconds: 58090, extraSeconds: 400 })
     expect(updated.days[1]).toMatchObject({ workedSeconds: 28890, ordinarySeconds: 28890, extraSeconds: 0 })
   })
+  it('deducts the grace period independently from each working day', () => {
+    const report: HoursReport = {
+      operatorId: 'a', name: 'A', serverNow: '', from: '2026-12-13', to: '2026-12-14',
+      workedSeconds: 0, ordinarySeconds: 0, extraSeconds: 0, unconfigured: false,
+      days: [
+        { date: '2026-12-13', workedSeconds: 29700, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 0, running: false, overtimeGraceSeconds: 1200 },
+        { date: '2026-12-14', workedSeconds: 30240, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 0, running: true, overtimeGraceSeconds: 1200 },
+      ],
+    }
+    const updated = interpolateHours(report, 60)
+    expect(updated.days.map(day => day.extraSeconds)).toEqual([0, 300])
+    expect(updated.extraSeconds).toBe(300)
+  })
   it('uses authoritative shared team time and crosses the warning threshold precisely', () => {
     expect(liveCountdown(clock, 5760)).toMatchObject({ seconds: 1440, percent: 20, warning: true })
     expect(liveCountdown(clock, 5759).warning).toBe(false)

@@ -82,7 +82,8 @@ export function createVehicleRiba(data:ErpData,input:VehicleRibaInput){
 export function vehicleRibaBatches(data: ErpData, vehicleId: string) {
  return data.ribaBatches.filter(batch => !['Stornata','Insoluta'].includes(batch.status) && (
   [...(batch.vehicleLinks ?? []), ...(batch.pendingVehicleLinks ?? [])].some(link => link.vehicleId === vehicleId)
-  || (!batch.vehicleLinks?.length && batch.allocations.some(a => data.invoices.some(i => i.id === a.invoiceId && (i.vehicleId === vehicleId || i.lines.some(l => l.vehicleId === vehicleId)))))
+  || (batch.allocations.some(a => !batch.vehicleLinks?.some(link => link.invoiceId === a.invoiceId)
+   && data.invoices.some(i => i.id === a.invoiceId && (i.vehicleId === vehicleId || i.lines.some(l => l.vehicleId === vehicleId)))))
  ))
 }
 export function cancelVehicleRibaBatch(data: ErpData, batchId: string): ErpData {

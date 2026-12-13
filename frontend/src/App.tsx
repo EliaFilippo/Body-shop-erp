@@ -1,3 +1,4 @@
+import { compareCustomerNames } from './services/customerOrder'
 import { StaffEfficiency } from './features/production/OperationalEfficiency'
 import type { NoticesConnection } from './features/production/PhaseNotices'
 import { effectiveMarginTargetRate, snapshotCurrentMarginBudget } from './services/configuredMonthlyMarginLedger'
@@ -42,7 +43,7 @@ import { MoneyInput } from './components/MoneyInput'
 import { Modal } from './components/Modal'
 import { DocumentCapturePanel, queueDocumentCaptureFile } from './components/DocumentCapturePanel'
 import { parseMoneyDraft } from './components/money'
-import { addVehicleCostEntry, createCustomer, deleteCustomer, deleteVehicle, moveVehicleCone, changeVehicleStatus, closeDeliveredJobPhases, isVehicleWaitingForCone, TOTAL_CONES, emptyData, normalizePlate, updateCustomer } from './services/erp'
+import { addVehicleCostEntry, updateVehicleCostPrice, createCustomer, deleteCustomer, deleteVehicle, moveVehicleCone, changeVehicleStatus, closeDeliveredJobPhases, isVehicleWaitingForCone, TOTAL_CONES, emptyData, normalizePlate, updateCustomer } from './services/erp'
 import { normalizeData, createDatabaseCheckpoint, loadDatabase, restoreCloudDatabase, REVISION_PING_KEY, saveDatabase } from './services/database'
 import { analyzeDatabaseIntegrity, prepareDuplicateResolution, resolveDuplicatePlate, type DatabaseIntegrityReport, type DuplicateResolutionResult } from './services/database'
 import { removePriceListItem, setPriceListItemActive, upsertPriceListItem } from './services/priceList'
@@ -655,7 +656,19 @@ function App() {
   const displayData=useMemo(()=>overlayCompletionPlan(data,completion.plan),[data,completion.plan])
   const livePrograms=useMemo(()=>displayData!==data?localizePlanningTimestamps(displayData.operatorPrograms):undefined,[displayData,data])
   const activeUser = getDefaultActiveUser(data.users)
-  const [view, setView] = useState<View>('dashboard')
+  const [navigation, setNavigation] = useState<View[]>(['dashboard'])
+  const view = navigation.at(-1)!
+  const setView = (next: View) => setNavigation(current =>
+    current.at(-1) === next ? current : [...current, next])
+  const goBack = () => {
+    setQuery('')
+    setMenu(false)
+    setInvoiceVehicleId(undefined)
+    setRibaVehicleId(undefined)
+    setDeleteVehicleId(undefined)
+    setCostModal(null)
+    setNavigation(current => current.length > 1 ? current.slice(0, -1) : current)
+  }
   const [invoiceVehicleId, setInvoiceVehicleId] = useState<string>()
   const [deleteVehicleId, setDeleteVehicleId] = useState<string>()
   const [ribaVehicleId, setRibaVehicleId] = useState<string>()
@@ -1118,7 +1131,7 @@ function App() {
   }
   const customerById = (customerId: string) => data.customers.find((customer) => customer.id === customerId)
   const occupied = data.vehicles.filter(vehicle => vehicle.coneNumber !== null && !isVehicleDeliveredStatus(data.plannerSettings, vehicle.status))
-  const filteredCustomers = data.customers.filter((customer) => `${customer.name} ${customer.phone} ${customer.email}`.toLowerCase().includes(query.toLowerCase()))
+  const filteredCustomers = data.customers.filter((customer) => `${customer.name} ${customer.phone} ${customer.email}`.toLowerCase().includes(query.toLowerCase())).sort(compareCustomerNames)
   const vehicleStatusOptions = listSelectableVehicleStatuses(data.plannerSettings)
   const statusLabel = (status: VehicleStatus) => resolveVehicleStatusLabel(data.plannerSettings, status)
 
@@ -1276,7 +1289,7 @@ function App() {
     {menu && <button className="menu-overlay" onClick={() => setMenu(false)} aria-label="Chiudi menu" />}
 
     <main>
-      <header><button className="menu-button" onClick={() => setMenu(true)}><Icon name="menu" /></button><div><span className="eyebrow">PANORAMICA OPERATIVA</span><h1>{title}</h1></div><div className="header-actions"><div className="search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cerca targa, cliente..." /></div><div className="avatar">FE</div></div></header>
+      <header><button className="menu-button" onClick={() => setMenu(true)}><Icon name="menu" /></button>{navigation.length > 1 && <button type="button" onClick={goBack} aria-label="Indietro">← Indietro</button>}<div><span className="eyebrow">PANORAMICA OPERATIVA</span><h1>{title}</h1></div><div className="header-actions"><div className="search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cerca targa, cliente..." /></div><div className="avatar">FE</div></div></header>
       <div className="panel" role="status" aria-label="Stato salvataggio" style={{margin:'12px 24px',padding:'12px 16px'}}>
         <strong>{saveState==='local-error'?'Salvataggio sul PC non riuscito':saveState==='saving'?'Salvataggio in corso…':saveState==='synced'?'Sincronizzato nel cloud':saveState==='local'?'Salvato sul PC':saveState==='blocked'?'Salvato sul PC · sincronizzazione da verificare':'Salvato sul PC · in attesa del cloud'}</strong>
         {saveState==='pending'&&<span> · Nuovo tentativo automatico</span>}
@@ -1606,7 +1619,10 @@ function App() {
       key={`${deletionConnection.companyId}:${deletionConnection.session.userId}:${deletionVehicle.id}`}
       plate={deletionVehicle.plate} connection={deletionConnection}
       onClose={() => setDeleteVehicleId(undefined)} onDelete={() => removeVehicle(deletionVehicle.id)} />}
-    {selectedCostVehicle && <VehicleCostModal vehicle={selectedCostVehicle} data={data} onClose={() => setCostModal(null)} onSave={(entry) => {
+    {selectedCostVehicle && <VehicleCostModal vehicle={selectedCostVehicle} data={data} onClose={() => setCostModal(null)} onUpdatePrice={(entryId, unitCost) => {
+      setData(updateVehicleCostPrice(data, selectedCostVehicle.id, entryId, unitCost))
+      setNotice(`Costo aggiornato per ${selectedCostVehicle.plate}.`)
+    }} onSave={(entry) => {
       setData(addVehicleCostEntry(data, selectedCostVehicle.id, entry))
       setNotice(`Costo commessa registrato per ${selectedCostVehicle.plate}.`)
       setCostModal(null)
@@ -2118,7 +2134,9 @@ function getVehicleBillingActions(billingData: ErpData) {
   }
 }
 
-function VehicleCostModal({ vehicle, data, onClose, onSave }: { vehicle: Vehicle; data: ErpData; onClose: () => void; onSave: (entry: Omit<NonNullable<Vehicle['costEntries']>[number], 'id' | 'createdAt' | 'updatedAt'>) => void }) {
+function VehicleCostModal({ vehicle, data, onClose, onSave, onUpdatePrice }: { vehicle: Vehicle; data: ErpData; onClose: () => void; onUpdatePrice: (entryId: string, unitCost: number) => void; onSave: (entry: Omit<NonNullable<Vehicle['costEntries']>[number], 'id' | 'createdAt' | 'updatedAt'>) => void }) {
+  const [editCost, setEditCost] = useState<{ id: string; price: string }>()
+  const [editError, setEditError] = useState('')
   const money = (value: number) => value.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
   const jobs = (data.jobs ?? []).filter(job => job.status !== 'Annullata' &&
     (job.vehicleId ? job.vehicleId === vehicle.id : normalizePlate(job.plate) === normalizePlate(vehicle.plate)))
@@ -2165,7 +2183,28 @@ function VehicleCostModal({ vehicle, data, onClose, onSave }: { vehicle: Vehicle
       note: form.note.trim(),
     })
   }
-  return <Modal title={`Materiali e costi · ${vehicle.plate}`} onClose={onClose}><div className="cost-modal"><form className="cost-form" onSubmit={submit}>{jobs.length > 0 && <label>Commessa<select required value={form.jobId} onChange={event => update('jobId', event.target.value)}><option value="">Seleziona commessa</option>{jobs.map(job => <option key={job.id} value={job.id}>{job.number} · {job.status}</option>)}</select></label>}<label>Data<input type="date" value={form.usedAt} onChange={(event) => update('usedAt', event.target.value)} /></label><label>Categoria<select value={form.category} onChange={(event) => update('category', event.target.value)}><option value="ricambi">Ricambi</option><option value="vernice">Vernice</option><option value="trasparente">Trasparente</option><option value="fondo">Fondo</option><option value="stucco">Stucco</option><option value="carta abrasiva">Carta abrasiva</option><option value="nastro e materiale da mascheratura">Nastro e materiale da mascheratura</option><option value="minuteria">Minuteria</option><option value="materiali di lucidatura">Materiali di lucidatura</option><option value="lavorazioni esterne">Lavorazioni esterne</option><option value="lavaggio">Lavaggio</option><option value="trasporto">Trasporto</option><option value="smaltimento">Smaltimento</option><option value="altro">Altro</option></select></label><label>Descrizione<input required value={form.description} onChange={(event) => update('description', event.target.value)} /></label><label>Fornitore<input value={form.supplier} onChange={(event) => update('supplier', event.target.value)} /></label><label>Quantità<input type="number" min="0" step="0.01" value={form.quantity} onChange={(event) => update('quantity', event.target.value)} /></label><label>Unità<input value={form.unit} onChange={(event) => update('unit', event.target.value)} /></label><label>Prezzo unitario<input type="text" inputMode="decimal" name="unitCost" required value={form.unitCost} onChange={(event) => { event.target.setCustomValidity(''); update('unitCost', event.target.value) }} /></label><label>Sconto<input type="text" inputMode="decimal" value={form.discount} onChange={(event) => update('discount', event.target.value)} /></label><label>IVA %<input type="number" min="0" step="1" value={form.vatRate} onChange={(event) => update('vatRate', event.target.value)} /></label><label>Nota<textarea value={form.note} onChange={(event) => update('note', event.target.value)} /></label><div className="form-actions"><button type="button" className="secondary" onClick={onClose}>Chiudi</button><button className="primary">Salva costo</button></div></form>{vehicle.costEntries?.length ? <div className="entry-list"><h4>Costi registrati sulla vettura</h4>{vehicle.costEntries.slice().reverse().map((entry) => <div className="entry-item" key={entry.id}><strong>{entry.description}</strong><span>{entry.category} · {entry.quantity} {entry.unit} · {money(entry.total)}{entry.jobId && jobs.find(job => job.id === entry.jobId) ? ` · ${jobs.find(job => job.id === entry.jobId)?.number}` : ''}</span></div>)}</div> : <div className="empty"><div>◌</div><p>Nessun costo registrato per questa commessa.</p></div>}</div></Modal>
+  return <Modal title={`Materiali e costi · ${vehicle.plate}`} onClose={onClose}><div className="cost-modal"><form className="cost-form" onSubmit={submit}>{jobs.length > 0 && <label>Commessa<select required value={form.jobId} onChange={event => update('jobId', event.target.value)}><option value="">Seleziona commessa</option>{jobs.map(job => <option key={job.id} value={job.id}>{job.number} · {job.status}</option>)}</select></label>}<label>Data<input type="date" value={form.usedAt} onChange={(event) => update('usedAt', event.target.value)} /></label><label>Categoria<select value={form.category} onChange={(event) => update('category', event.target.value)}><option value="ricambi">Ricambi</option><option value="vernice">Vernice</option><option value="trasparente">Trasparente</option><option value="fondo">Fondo</option><option value="stucco">Stucco</option><option value="carta abrasiva">Carta abrasiva</option><option value="nastro e materiale da mascheratura">Nastro e materiale da mascheratura</option><option value="minuteria">Minuteria</option><option value="materiali di lucidatura">Materiali di lucidatura</option><option value="lavorazioni esterne">Lavorazioni esterne</option><option value="lavaggio">Lavaggio</option><option value="trasporto">Trasporto</option><option value="smaltimento">Smaltimento</option><option value="altro">Altro</option></select></label><label>Descrizione<input required value={form.description} onChange={(event) => update('description', event.target.value)} /></label><label>Fornitore<input value={form.supplier} onChange={(event) => update('supplier', event.target.value)} /></label><label>Quantità<input type="number" min="0" step="0.01" value={form.quantity} onChange={(event) => update('quantity', event.target.value)} /></label><label>Unità<input value={form.unit} onChange={(event) => update('unit', event.target.value)} /></label><label>Prezzo unitario<input type="text" inputMode="decimal" name="unitCost" required value={form.unitCost} onChange={(event) => { event.target.setCustomValidity(''); update('unitCost', event.target.value) }} /></label><label>Sconto<input type="text" inputMode="decimal" value={form.discount} onChange={(event) => update('discount', event.target.value)} /></label><label>IVA %<input type="number" min="0" step="1" value={form.vatRate} onChange={(event) => update('vatRate', event.target.value)} /></label><label>Nota<textarea value={form.note} onChange={(event) => update('note', event.target.value)} /></label><div className="form-actions"><button type="button" className="secondary" onClick={onClose}>Chiudi</button><button className="primary">Salva costo</button></div></form>{vehicle.costEntries?.length ? <div className="entry-list"><h4>Costi registrati sulla vettura</h4>{vehicle.costEntries.slice().reverse().map((entry) => <div className="entry-item" key={entry.id}><strong>{entry.description}</strong><span>{entry.category} · {entry.quantity} {entry.unit} · {money(entry.total)}{entry.jobId && jobs.find(job => job.id === entry.jobId) ? ` · ${jobs.find(job => job.id === entry.jobId)?.number}` : ''}</span>
+    {editCost?.id === entry.id ? <form onSubmit={event => {
+      event.preventDefault()
+      const unitCost = parseMoneyDraft(editCost.price)
+      if (unitCost === null || unitCost < 0) { setEditError('Inserisci un prezzo unitario valido.'); return }
+      try {
+        onUpdatePrice(entry.id, unitCost)
+        setEditCost(undefined)
+        setEditError('')
+      } catch (problem) {
+        setEditError(problem instanceof Error ? problem.message : 'Costo non aggiornato.')
+      }
+    }}>
+      <label>Prezzo unitario IVA esclusa<input required inputMode="decimal" value={editCost.price}
+        onChange={event => setEditCost({ id: entry.id, price: event.target.value })} /></label>
+      {editError && <p role="alert">{editError}</p>}
+      <button type="button" onClick={() => setEditCost(undefined)}>Annulla</button>
+      <button type="submit">Salva modifica</button>
+    </form> : <button type="button" onClick={() => {
+      setEditError('')
+      setEditCost({ id: entry.id, price: String(entry.unitCost) })
+    }}>Modifica costo</button>}</div>)}</div> : <div className="empty"><div>◌</div><p>Nessun costo registrato per questa commessa.</p></div>}</div></Modal>
 }
 
 function Cones({ data, customerById, onMove, onAdd, query, renderActions, renderStatus }: {
@@ -2232,7 +2271,7 @@ function VehicleForm({ vehicle, initialCustomerId, customers, statusOptions, onC
     if (workedHours > estimatedHours) throw new Error('Le ore lavorate non possono superare quelle preventivate.')
     await onSave({ customerId: String(form.get('customerId')), plate: String(form.get('plate')), make: String(form.get('make')), model: String(form.get('model')), color: String(form.get('color')), year: String(form.get('year')), vin: String(form.get('vin')), mileage: String(form.get('mileage')), status, priority, deliveryDate, estimatedHours, workedHours, plannedEntryDate, requestedDeliveryDate, calculatedDeliveryDate, expectedRevenue, expectedMargin, partsStatus, blockReason, manualPlanningDate }); setError('')
   } catch (problem) { setError(problem instanceof Error ? problem.message : 'Dati non validi.') } finally { setSaving(false) } }
-  return <Modal title={vehicle ? 'Modifica vettura' : 'Nuova vettura'} onClose={onClose}><form onSubmit={submit} className="form-grid"><label>Cliente<select name="customerId" required defaultValue={vehicle?.customerId ?? initialCustomerId ?? ''}><option value="">Seleziona cliente</option>{customers.map((customer) => <option value={customer.id} key={customer.id}>{customer.name}</option>)}</select></label><label>Targa<input name="plate" required autoFocus className="uppercase" placeholder="AB123CD" defaultValue={vehicle?.plate} /></label><label>Marca<input name="make" defaultValue={vehicle?.make} /></label><label>Modello<input name="model" defaultValue={vehicle?.model} /></label><label>Colore<input name="color" defaultValue={vehicle?.color} /></label><label>Anno<input name="year" inputMode="numeric" defaultValue={vehicle?.year} /></label><label>Telaio<input name="vin" defaultValue={vehicle?.vin} /></label><label>Chilometraggio<input name="mileage" inputMode="numeric" defaultValue={vehicle?.mileage} /></label><div className="form-actions"><button type="button" className="secondary" onClick={onClose}>Annulla</button><button className="primary" disabled={saving}>{saving ? 'Salvataggio...' : 'Salva vettura'}</button></div></form></Modal>
+  return <Modal title={vehicle ? 'Modifica vettura' : 'Nuova vettura'} onClose={onClose}><form onSubmit={submit} className="form-grid"><label>Cliente<select name="customerId" required defaultValue={vehicle?.customerId ?? initialCustomerId ?? ''}><option value="">Seleziona cliente</option>{[...customers].sort(compareCustomerNames).map((customer) => <option value={customer.id} key={customer.id}>{customer.name}</option>)}</select></label><label>Targa<input name="plate" required autoFocus className="uppercase" placeholder="AB123CD" defaultValue={vehicle?.plate} /></label><label>Marca<input name="make" defaultValue={vehicle?.make} /></label><label>Modello<input name="model" defaultValue={vehicle?.model} /></label><label>Colore<input name="color" defaultValue={vehicle?.color} /></label><label>Anno<input name="year" inputMode="numeric" defaultValue={vehicle?.year} /></label><label>Telaio<input name="vin" defaultValue={vehicle?.vin} /></label><label>Chilometraggio<input name="mileage" inputMode="numeric" defaultValue={vehicle?.mileage} /></label><div className="form-actions"><button type="button" className="secondary" onClick={onClose}>Annulla</button><button className="primary" disabled={saving}>{saving ? 'Salvataggio...' : 'Salva vettura'}</button></div></form></Modal>
 }
 
 function AcceptancePage({ vehicleWork, data, autosaveState, customerById, onCreate, onSave, onDeleteDraft, onOpenCustomerModal, onOpenVehicleModal, onCreateEstimate, onSaveDamagePreset }: { vehicleWork?: VehicleWork[]; data: ErpData; onSaveDamagePreset?: (preset: MinorDamagePreset) => void; autosaveState: 'idle' | 'saving' | 'saved'; customerById: (id: string) => Customer | undefined; onCreate: (customerId: string, vehicleId: string) => string; onSave: (acceptance: AcceptanceCase) => void; onDeleteDraft: (acceptanceId: string) => void; onOpenCustomerModal: (options?: { returnToAcceptance?: boolean; onSavedToAcceptance?: (customerId: string) => void }) => void; onOpenVehicleModal: (options?: { customerId?: string; returnToAcceptance?: boolean; onSavedToAcceptance?: (vehicleId: string) => void }) => void; onCreateEstimate: (acceptance: AcceptanceCase) => void }) {
@@ -2274,7 +2313,7 @@ function AcceptancePage({ vehicleWork, data, autosaveState, customerById, onCrea
 
   const customerMatches = useMemo(() => {
     const needle = customerQuery.trim().toLowerCase()
-    return data.customers.filter((customer) => !needle || `${customer.name} ${customer.phone} ${customer.email}`.toLowerCase().includes(needle))
+    return data.customers.filter((customer) => !needle || `${customer.name} ${customer.phone} ${customer.email}`.toLowerCase().includes(needle)).sort(compareCustomerNames)
   }, [customerQuery, data.customers])
 
   const vehicleMatches = useMemo(() => {

@@ -1,3 +1,4 @@
+import { compareCustomerNames } from '../../services/customerOrder'
 import { archivedJobMaterials } from '../../services/archivedJobMaterials'
 import { isFastEstimateDraft } from '../../services/fastEstimate'
 import { buildWorkSheetHtml, printWorkSheet } from '../../services/workSheet'
@@ -319,13 +320,16 @@ export function WorkflowPage({
   const jobs = data.jobs ?? []
 
   const q = query.trim().toLowerCase()
+  const compareByCustomer = (a: { customerId: string }, b: { customerId: string }) => compareCustomerNames(
+    { name: customerById(a.customerId)?.name ?? '' }, { name: customerById(b.customerId)?.name ?? '' },
+  )
   const filteredEstimates = renderSummary ? [] : estimates.filter((estimate) => {
     const customer = customerById(estimate.customerId)
     const byStatus = estimateStatusFilter === 'Tutti' || estimate.status === estimateStatusFilter
     const byCustomer = !customerFilter || estimate.customerId === customerFilter
     const byQuery = !q || `${estimate.number} ${estimate.plate} ${customer?.name || ''}`.toLowerCase().includes(q)
     return byStatus && byCustomer && byQuery
-  })
+  }).sort(compareByCustomer)
 
   const filteredJobs = renderSummary ? [] : jobs.filter((job) => {
     const customer = customerById(job.customerId)
@@ -335,7 +339,7 @@ export function WorkflowPage({
     const byCustomer = !customerFilter || job.customerId === customerFilter
     const byQuery = !q || `${job.number} ${job.plate} ${customer?.name || ''}`.toLowerCase().includes(q)
     return byStatus && byPriority && byResponsible && byCustomer && byQuery
-  })
+  }).sort(compareByCustomer)
 
   const apply = (next: ErpData, notice: string) => {
     onChange(syncJobsWithVehicles(next))
@@ -422,7 +426,7 @@ export function WorkflowPage({
           </select>
           <select value={customerFilter} onChange={(event) => setCustomerFilter(event.target.value)}>
             <option value="">Tutti i clienti</option>
-            {data.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+            {[...data.customers].sort(compareCustomerNames).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
           </select>
         </div>
       </div>
@@ -1265,7 +1269,7 @@ function EstimateEditor({
           </div>}
         </div>
         <div className="estimate-customer-grid">
-          <label>Cliente<select required value={customerId} onChange={(event) => applyCustomerSelection(event.target.value)}><option value="">Seleziona cliente</option>{data.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
+          <label>Cliente<select required value={customerId} onChange={(event) => applyCustomerSelection(event.target.value)}><option value="">Seleziona cliente</option>{[...data.customers].sort(compareCustomerNames).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
           <VehiclePresenceButton present={presentInShop} onChange={setPresentInShop} />
           <label>Vettura esistente<select value={vehicleId} onChange={(event) => applyVehicleSelection(event.target.value)}><option value="">Nessuna vettura</option>{vehicleOptions.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.plate} - {vehicle.make} {vehicle.model}</option>)}</select></label>
           <label>Targa<input required value={plate} onChange={(event) => setPlate(event.target.value.toUpperCase())} placeholder="AB123CD" /></label>
@@ -1754,7 +1758,7 @@ function DirectJobEditor({
         lines,
       })
     }}>
-      <label>Cliente<select required value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">Seleziona cliente</option>{data.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
+      <label>Cliente<select required value={customerId} onChange={(event) => setCustomerId(event.target.value)}><option value="">Seleziona cliente</option>{[...data.customers].sort(compareCustomerNames).map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}</select></label>
       <label>Veicolo<select value={vehicleId} onChange={(event) => {
         const next = event.target.value
         setVehicleId(next)

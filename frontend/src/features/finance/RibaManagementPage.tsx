@@ -1,3 +1,4 @@
+import { compareCustomerNames } from '../../services/customerOrder'
 import { useState } from 'react'
 import type { ErpData, Invoice, Vehicle } from '../../types'
 import type { VehicleWork } from '../../services/productionPlanningState'
@@ -38,7 +39,7 @@ export function RibaManagementPage({data,onChange,vehicleWork}:{data:ErpData;onC
  const eligible=ribaCustomerIds(data)
  const overview=ribaOverview(data)
  const summaryById=new Map(overview.customers.map(r=>[r.customerId,r]))
- const customers=data.customers.filter(c=>eligible.has(c.id)||summaryById.has(c.id)).filter(c=>c.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>(summaryById.get(a.id)?.nextDue||'9999').localeCompare(summaryById.get(b.id)?.nextDue||'9999')||a.name.localeCompare(b.name))
+ const customers=data.customers.filter(c=>eligible.has(c.id)||summaryById.has(c.id)).filter(c=>c.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort(compareCustomerNames)
  const customer=data.customers.find(c=>c.id===customerId)
  const pending=ribaVehicleOptions(data).filter(o=>o.invoiceId ? data.invoices.some(i=>i.id===o.invoiceId&&i.customerId===customerId&&i.paymentMethod==='R.I.B.A.'&&i.documentStatus!=='bozza') : data.vehicles.find(v=>v.id===o.vehicleId)?.customerId===customerId)
  const unlinkedPending=Math.max(0,(summaryById.get(customerId)?.pending??0)-pending.reduce((s,r)=>s+Math.round(r.amount*100),0))
