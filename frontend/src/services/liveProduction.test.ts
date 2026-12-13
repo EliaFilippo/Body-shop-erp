@@ -89,6 +89,21 @@ describe('tablet budget clock', () => {
     expect(interpolateHours(report, 0).extraSeconds).toBe(0)
     expect(interpolateHours(report, 1).extraSeconds).toBe(1200)
   })
+  it('counts the full weekend shift and qualifies overtime by weekday when totaling the tablet report', () => {
+    const report: HoursReport = {
+      operatorId: 'a', name: 'A', serverNow: '', from: '2026-12-14', to: '2026-12-20',
+      workedSeconds: 0, ordinarySeconds: 0, extraSeconds: 0, unconfigured: false,
+      days: [
+        { date: '2026-12-14', workedSeconds: 29700, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 0, running: false, overtimeGraceSeconds: 1200 },
+        { date: '2026-12-15', workedSeconds: 30000, plannedSeconds: 28800, ordinarySeconds: 28800, extraSeconds: 1200, running: false, overtimeGraceSeconds: 1200 },
+        { date: '2026-12-19', workedSeconds: 7200, plannedSeconds: 0, ordinarySeconds: 0, extraSeconds: 7200, running: false, overtimeGraceSeconds: 0 },
+        { date: '2026-12-20', workedSeconds: 600, plannedSeconds: 0, ordinarySeconds: 0, extraSeconds: 600, running: false, overtimeGraceSeconds: 0 },
+      ],
+    }
+    const updated = interpolateHours(report, 0)
+    expect(updated.days.map(day => day.extraSeconds)).toEqual([0, 1200, 7200, 600])
+    expect(updated.extraSeconds).toBe(9000)
+  })
   it('uses authoritative shared team time and crosses the warning threshold precisely', () => {
     expect(liveCountdown(clock, 5760)).toMatchObject({ seconds: 1440, percent: 20, warning: true })
     expect(liveCountdown(clock, 5759).warning).toBe(false)
