@@ -482,6 +482,28 @@ describe('cumulative invoice safeguards (#255)', () => {
     expect(JSON.stringify(linked)).toBe(before)
   })
 
+  it('adds a second invoice to the same bank batch when only the new invoice has vehicle detail', () => {
+    const source = fixture()
+    const first = source.invoices[0]
+    const billed = createInvoice(source, { ...request, number: 'SECOND' })
+    const second = billed.invoices.find(invoice => invoice.number === 'SECOND')!
+    const batch = {
+      number: 'RIBA-EXISTING', bankAccountId: 'b1', presentationDate: '2026-03-01',
+      dueDate: '2026-03-31', collectionDate: '2026-03-31',
+    }
+    const original = createRibaBatch(billed, { ...batch, allocations: [{ invoiceId: first.id, amount: 600 }] })
+    const updated = createVehicleRiba(original, {
+      ...batch, selections: [{ key: `${second.id}|2`, amount: 400 }],
+      mode: 'maturity', advanceDate: '', fees: 0, interest: 0,
+    })
+    expect(updated.ribaBatches).toHaveLength(1)
+    expect(updated.ribaBatches[0]).toMatchObject({
+      id: original.ribaBatches[0].id, total: 1000,
+      allocations: [{ invoiceId: first.id, amount: 600 }, { invoiceId: second.id, amount: 400 }],
+      vehicleLinks: [{ vehicleId: '2', invoiceId: second.id, amount: 400 }],
+    })
+  })
+
   it('rejects a conflicting VAT rate or inconsistent invoice totals', () => {
     const data = fixture()
     expect(() => createInvoice(data, { ...request, vatRate: 10 })).toThrow('Imponibile o IVA')

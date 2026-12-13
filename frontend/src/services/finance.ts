@@ -639,7 +639,12 @@ export function createRibaBatch(
     if (previous) mergedAllocations[mergedAllocations.indexOf(previous)] = {...previous, amount: roundMoney(previous.amount + allocation.amount)}
     else mergedAllocations.push(allocation)
   }
-  if (existing && !!existing.vehicleLinks?.length !== !!input.vehicleLinks?.length && existing.allocations.length && allocations.length) throw new Error('La distinta esistente usa un riepilogo diverso: aggiungi le fatture dalla stessa modalità.')
+  if (existing && allocations.some(allocation =>
+    existing.allocations.some(previous => previous.invoiceId === allocation.invoiceId)
+    && Boolean(existing.vehicleLinks?.some(link => link.invoiceId === allocation.invoiceId))
+      !== Boolean(input.vehicleLinks?.some(link => link.invoiceId === allocation.invoiceId)))) {
+    throw new Error('Questa fattura è già nella distinta con un riepilogo diverso: aggiungi il residuo dalla stessa modalità.')
+  }
   const merged: RibaBatch = existing ? {...existing, allocations: mergedAllocations, vehicleLinks: [...(existing.vehicleLinks ?? []), ...(input.vehicleLinks ?? [])], pendingVehicleLinks: [...(existing.pendingVehicleLinks ?? []), ...pendingVehicleLinks], total: roundMoney(existing.total + total), updatedAt: timestamp} : batch
   const allocatedByInvoice = new Map(allocations.map((item) => [item.invoiceId, item.amount]))
   return {

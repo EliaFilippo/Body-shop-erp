@@ -396,6 +396,26 @@ export function addVehicleCostEntry(
   }
 }
 
+export function updateVehicleCostPrice(data: ErpData, vehicleId: string, entryId: string, unitCost: number): ErpData {
+  const vehicle = data.vehicles.find(item => item.id === vehicleId)
+  const entry = vehicle?.costEntries?.find(item => item.id === entryId)
+  if (!vehicle || !entry) throw new Error('Voce di costo non trovata.')
+  if (!Number.isFinite(unitCost) || unitCost < 0) throw new Error('Inserisci un prezzo unitario valido.')
+  const total = Math.round((entry.quantity * unitCost - entry.discount + Number.EPSILON) * 100) / 100
+  if (total < 0) throw new Error('Lo sconto supera il nuovo costo della voce.')
+  const at = now()
+  const costEntries = vehicle.costEntries!.map(item => item.id === entryId ? { ...item, unitCost, total, updatedAt: at } : item)
+  const { realMargin } = calculateVehicleEconomicSnapshot({ ...vehicle, costEntries }, data.financeSettings)
+  const costHistory = [{
+    id: id(), vehicleId, action: 'modifica' as const, user: 'Operatore ERP', at,
+    previousValue: `${entry.description} · € ${entry.total.toFixed(2)}`,
+    newValue: `${entry.description} · € ${total.toFixed(2)}`,
+  }, ...(vehicle.costHistory ?? [])]
+  return { ...data, vehicles: data.vehicles.map(item => item.id === vehicleId
+    ? { ...item, costEntries, costHistory, actualMargin: realMargin }
+    : item) }
+}
+
 export function deleteCustomer(data: ErpData, customerId: string): ErpData {
   if (data.vehicles.some((vehicle) => vehicle.customerId === customerId)) {
     throw new Error('Non puoi eliminare un cliente con veicoli collegati.')

@@ -1,3 +1,4 @@
+import { compareCustomerNames } from '../../services/customerOrder'
 import { HistoricalActualsPanel } from './HistoricalActualsPanel'
 import { receivableFlows, ribaDueAlerts } from '../../services/receivableFlows'
 import { VehicleRibaModal } from './VehicleRibaModal'
@@ -42,6 +43,7 @@ import {
   vehicleInvoiceTaxableAmount,
   vehicleReadyForInvoice,
   canAppendRibaBatch,
+  matchingRibaBatches,
   type PayableInput,
   type CreateInvoiceInput,
 } from '../../services/finance'
@@ -304,7 +306,8 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
 
   const toInvoice = data.vehicles.filter((vehicle) => vehicleReadyForInvoice(data, vehicle) && vehicle.billingStatus !== 'Fatturata' && !vehicle.invoiceId)
   const openInvoices = data.invoices.filter((invoice) => invoice.status !== 'Incassata' && invoice.status !== 'Stornata')
-  const quotes = data.quotes ?? []
+  const quotes = [...(data.quotes ?? [])].sort((a, b) => compareCustomerNames(
+    { name: customerById(a.customerId)?.name ?? '' }, { name: customerById(b.customerId)?.name ?? '' }))
   const communications = data.communications ?? []
   useEffect(() => {
     if (confirmedUnlocked || !modal) return
@@ -411,8 +414,9 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
   const groups = useMemo(() => {
     const map = new Map<string, typeof toInvoice>()
     for (const vehicle of toInvoice) map.set(vehicle.customerId, [...(map.get(vehicle.customerId) ?? []), vehicle])
-    return [...map.entries()]
-  }, [toInvoice])
+    return [...map.entries()].sort(([a], [b]) => compareCustomerNames(
+      { name: customerById(a)?.name ?? '' }, { name: customerById(b)?.name ?? '' }))
+  }, [toInvoice, customerById])
 
   const customerRows = useMemo(() => data.customers.map((customer) => {
     const vehicles = data.vehicles.filter((vehicle) => vehicle.customerId === customer.id)
@@ -428,7 +432,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
     const averageDelay = lateDays.length ? Math.round(lateDays.reduce((sum, value) => sum + value, 0) / lateDays.length) : 0
     const rating = insolvents > 0 || expired > 20000 ? 'D' : expired > 5000 || averageDelay > 30 ? 'C' : expired > 0 || averageDelay > 10 ? 'B' : 'A'
     return { customer, vehicles, invoices, open, invoiced, collected, inRiba, outstanding, expired, insolvents, averageDelay, rating }
-  }).sort((a, b) => b.outstanding - a.outstanding), [data.customers, data.vehicles, data.invoices])
+  }).sort((a, b) => compareCustomerNames(a.customer, b.customer)), [data.customers, data.vehicles, data.invoices])
 
   const selected = customerRows.find((row) => row.customer.id === selectedCustomerId) ?? customerRows[0]
   const projected = (days:number)=>receivableFlows(data).filter(item=>dayDiff(today(),item.dueDate)>=0&&dayDiff(today(),item.dueDate)<=days).reduce((sum,item)=>sum+item.amount,0)
@@ -983,10 +987,12 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
       return <RibaCreateModal
         invoice={invoice}
         banks={data.bankAccounts}
+        ribaBatches={data.ribaBatches}
         residual={invoiceResidual(invoice)}
         onClose={() => setModal(null)}
         onSave={(input) => {
-          run(() => createRibaBatch(data, input), `Distinta ${input.number} creata senza duplicazioni.`)
+          onChange(createRibaBatch(data, input))
+          setNotice(`Distinta ${input.number} registrata.`)
           setModal(null)
         }}
       />
@@ -1624,40 +1630,52 @@ export function InvoiceCreateModal({ customer, vehicles, initiallySelectedVehicl
   </Modal>
 }
 
-function RibaCreateModal({ invoice, banks, residual, onClose, onSave }: {
+function RibaCreateModal({ invoice, banks, ribaBatches, residual, onClose, onSave }: {
   invoice: ErpData['invoices'][number]
   banks: ErpData['bankAccounts']
+  ribaBatches: RibaBatch[]
   residual: number
   onClose: () => void
-  onSave: (value: { number: string; bankAccountId: string; presentationDate: string; dueDate: string; allocations: { invoiceId: string; amount: number }[] }) => void
+  onSave: (value: { number: string; bankAccountId: string; presentationDate: string; dueDate: string; collectionDate?: string; allocations: { invoiceId: string; amount: number }[] }) => void
 }) {
   const [number, setNumber] = useState('')
   const [bankAccountId, setBankAccountId] = useState(banks[0]?.id ?? '')
   const [presentationDate, setPresentationDate] = useState(today())
   const [dueDate, setDueDate] = useState(invoice.dueDate)
   const [amount, setAmount] = useState(residual)
+  const [error, setError] = useState('')
+  const matching = matchingRibaBatches({ ribaBatches }, bankAccountId, number)
+  const existing = matching.length === 1 && canAppendRibaBatch(matching[0]) ? matching[0] : undefined
+  const blocked = matching.length > 0 && !existing
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (!number.trim() || !bankAccountId) return
-    onSave({
-      number: number.trim(),
-      bankAccountId,
-      presentationDate,
-      dueDate,
-      allocations: [{ invoiceId: invoice.id, amount }],
-    })
+    if (!number.trim() || !bankAccountId || blocked) return
+    setError('')
+    try {
+      onSave({
+        number: number.trim(), bankAccountId,
+        presentationDate: existing?.presentationDate ?? presentationDate,
+        dueDate: existing?.dueDate ?? dueDate,
+        collectionDate: existing?.collectionDate,
+        allocations: [{ invoiceId: invoice.id, amount }],
+      })
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Registrazione RiBa non riuscita.')
+    }
   }
 
-  return <Modal title={`Nuova distinta R.I.B.A. · ${invoice.number}`} onClose={onClose}>
+  return <Modal title={`Distinta R.I.B.A. · ${invoice.number}`} onClose={onClose}>
     <form className="form-grid" onSubmit={submit}>
       <label>Numero distinta<input value={number} onChange={(event) => setNumber(event.target.value)} required /></label>
       <label>Banca<select value={bankAccountId} onChange={(event) => setBankAccountId(event.target.value)} required>{banks.map((bank) => <option key={bank.id} value={bank.id}>{bank.name}</option>)}</select></label>
-      <label>Data presentazione<input type="date" value={presentationDate} onChange={(event) => setPresentationDate(event.target.value)} required /></label>
-      <label>Data scadenza<input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} required /></label>
+      <label>Data presentazione<input type="date" value={existing?.presentationDate ?? presentationDate} readOnly={!!existing} onChange={(event) => setPresentationDate(event.target.value)} required /></label>
+      <label>Data scadenza<input type="date" value={existing?.dueDate ?? dueDate} readOnly={!!existing} onChange={(event) => setDueDate(event.target.value)} required /></label>
       <label>Importo da presentare<MoneyInput minValue={0.01} maxValue={residual} value={amount} onValueChange={(value) => setAmount(value ?? 0)} required /></label>
+      {blocked && <p role="alert">La distinta è chiusa, anticipata o ha un numero ambiguo su questo conto.</p>}
+      {error && <p role="alert">{error}</p>}
       <small>Residuo disponibile: {money(residual)}</small>
-      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit">Crea distinta</button></div>
+      <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={blocked}>{existing ? 'Aggiungi alla distinta' : 'Crea distinta'}</button></div>
     </form>
   </Modal>
 }
