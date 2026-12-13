@@ -12,6 +12,7 @@ interface MonthlyOperator {
   usedExtraSeconds: number
   vacationSeconds: number
   sickSeconds: number
+  todayUncreditedOvertimeSeconds?: number | null
 }
 
 interface MonthlyReport {
@@ -57,8 +58,14 @@ export function MonthlyEmployeeHours({ connection, office = false }: {
   }, [companyId, session, config, month, refresh])
 
   const selected = report?.month === month ? report : undefined
+  const uncreditedSeconds = selected?.operators[0]?.todayUncreditedOvertimeSeconds ?? 0
+  const overtimeMinutes = Math.floor(uncreditedSeconds / 60)
   return <section className="panel" aria-label="Riepilogo ore mensile">
     <h2>{office ? 'Riepilogo ore mensile' : 'Le mie ore del mese'}</h2>
+    {!office && overtimeMinutes >= 15 && overtimeMinutes < 20 && <div className="live-alert" role="status" aria-live="polite">
+      <strong>Oggi hai lavorato {overtimeMinutes} minuti oltre l’orario</strong>
+      <p>Se ti fermi ora, questi minuti non maturano come extra. Ti mancano {20 - overtimeMinutes} min per raggiungere la soglia e {30 - overtimeMinutes} min per arrivare a 30 min di extra.</p>
+    </div>}
     <label>Mese <input type="month" value={month} max={currentMonth()} onChange={event => {
       const value = event.target.value
       if (value && value <= currentMonth()) {

@@ -50,3 +50,18 @@ it('scala gli extra e aggiorna le ore di permesso nel riepilogo dell’ufficio',
   await waitFor(() => expect(screen.getByText('Extra disponibili').parentElement).toHaveTextContent('1 h 30 min'))
   expect(screen.getByText(/Modifica fatta dall’ufficio/)).toBeInTheDocument()
 })
+
+it.each([14, 15, 19, 20])('mostra il promemoria sul tablet solo da 15 a 19 minuti (%i)', async minutes => {
+  vi.mocked(productionRpc).mockImplementation(async (_name, body) => ({
+    month: String(body.p_month).slice(0, 7), canTransfer: false,
+    operators: [{ ...operator, todayUncreditedOvertimeSeconds: minutes * 60 }],
+  }))
+  render(<MonthlyEmployeeHours connection={connection} />)
+  await screen.findByText('Totale ore lavorate')
+  if (minutes >= 15 && minutes < 20) {
+    expect(screen.getByRole('status')).toHaveTextContent(`${20 - minutes} min per raggiungere la soglia`)
+    expect(screen.getByRole('status')).toHaveTextContent(`${30 - minutes} min per arrivare a 30 min`)
+  } else {
+    expect(screen.queryByText(/Oggi hai lavorato/)).not.toBeInTheDocument()
+  }
+})
