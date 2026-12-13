@@ -153,7 +153,7 @@ export function TodayShopPage({ connection, data, customerById, onOpenPlanner, o
   return <>
     <section className="welcome">
       <div><span className="eyebrow">OGGI IN CARROZZERIA</span><h2>Fasi, tempi e segnalazioni in tempo reale</h2><p>Vista ufficio sincronizzata con i tablet di produzione.</p></div>
-      <div className="planner-actions"><button className="secondary" onClick={onOpenPlanner}>Apri Planner</button><button className="secondary" onClick={onOpenCones}>Apri Gestione coni</button><a className="primary tablet-link" href="/production.html">Apri Tablet Produzione</a></div>
+      <div className="planner-actions"><button className="secondary" onClick={onOpenPlanner}>Apri Planner</button><button className="secondary" onClick={onOpenCones}>Apri Gestione coni</button><a className="primary tablet-link" href={`${import.meta.env.BASE_URL}production.html`}>Apri Tablet Produzione</a></div>
     </section>
 
     <section className="owner-kpi-grid">

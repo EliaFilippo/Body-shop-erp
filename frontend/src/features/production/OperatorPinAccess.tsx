@@ -2,7 +2,30 @@ import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState } from 'react'
 import type { CloudAuthConfig, CloudAuthSession } from '../../services/cloudAuth'
 import type { PlannerOperator } from '../../types'
-import { configureOperatorPin, getOperatorTabletQr, identifyTablet, signInWithPin, tabletLink, type TabletPairing } from '../../services/operatorPin'
+import { configureOperatorPin, getOperatorTabletQr, identifyTablet, importTabletPairing, signInWithPin, tabletLink, type TabletPairing } from '../../services/operatorPin'
+
+export function TabletPairingSetup({ onPair }: { onPair: (pairing: TabletPairing) => void }) {
+  const [link, setLink] = useState('')
+  const [error, setError] = useState(false)
+
+  return <details>
+    <summary>Associa tablet</summary>
+    <form className="live-login" onSubmit={event => {
+      event.preventDefault()
+      const pairing = importTabletPairing(link.trim())
+      if (pairing) onPair(pairing)
+      else setError(true)
+    }}>
+      <p>Incolla il link personale che ti ha dato l’ufficio. Poi accedi con il PIN che usi già.</p>
+      <label>Link personale del tablet
+        <input type="text" inputMode="url" autoCapitalize="off" autoComplete="off" spellCheck={false} required value={link}
+          onChange={event => { setLink(event.target.value); setError(false) }} />
+      </label>
+      {error && <p role="alert">Il link non è valido. Chiedi all’ufficio il tuo link personale per il tablet.</p>}
+      <button type="submit">Continua con il PIN</button>
+    </form>
+  </details>
+}
 
 export function OperatorPinLogin({ pairing,config,onLogin }:{pairing:TabletPairing;config:CloudAuthConfig;onLogin:(s:CloudAuthSession)=>void}) {
   const [name,setName]=useState('')

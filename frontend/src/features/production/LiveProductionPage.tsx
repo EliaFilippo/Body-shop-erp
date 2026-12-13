@@ -15,8 +15,9 @@ import { syncConfirmedProductionJobs, liveTimeAlert, liveCountdown, prepareLiveJ
 import './liveProduction.css'
 import { EmployeeHours, HoursTotals } from './EmployeeHours'
 import { MonthlyEmployeeHours } from './MonthlyEmployeeHours'
-import { OperatorPinAdmin, OperatorPinLogin } from './OperatorPinAccess'
+import { OperatorPinAdmin, OperatorPinLogin, TabletPairingSetup } from './OperatorPinAccess'
 import { readTabletPairing } from '../../services/operatorPin'
+import { InstallApp } from '../install/InstallApp'
 
 const config = getCloudAuthConfig()
 function storedSession(): CloudAuthSession | null {return config?readStoredCloudSession('production',config):null}
@@ -182,12 +183,14 @@ export function LiveProductionPage() {
     <header><div><p>ELIAS · BODY SHOP ERP</p><h1>{feed && ['owner', 'office'].includes(feed.role) ? 'Produzione e monte ore' : 'Il mio lavoro'}</h1></div>
       <div>{feed?.operatorName && <strong>{feed.operatorName}</strong>} {session && <button disabled={busy} onClick={() => void logout()}>Esci dal profilo</button>}
         {feed && ['owner','office'].includes(feed.role) && <a href={import.meta.env.BASE_URL}>Gestionale</a>}</div></header>
+    <InstallApp production />
     {!config && <p role="alert">Collegamento Supabase non configurato.</p>}
     {error && <div className="live-alert" role="alert">
       <p>{error}</p>
       <button type="button" disabled={busy} onClick={() => { if (session && companyId) void refresh(); else window.location.reload() }}>Aggiorna stato</button>
     </div>}
     {config && !session && tabletPairing && <OperatorPinLogin pairing={tabletPairing} config={config} onLogin={result=>{setError('');persistCloudSession(result,'production',config);setSession(result)}} />}
+    {config && !session && !tabletPairing && <TabletPairingSetup onPair={setTabletPairing} />}
     {config && !session && <details open={!tabletPairing}><summary>Accesso titolare o account con email</summary><form className="live-login" onSubmit={async e => {
       e.preventDefault(); setBusy(true); setError('')
       try { const result = await signInWithPassword(email, password, config); persistCloudSession(result,'production',config); setPassword(''); setSession(result) }
