@@ -1,4 +1,5 @@
 import { compareCustomerNames } from './services/customerOrder'
+import { InstallApp } from './features/install/InstallApp'
 import { StaffEfficiency } from './features/production/OperationalEfficiency'
 import type { NoticesConnection } from './features/production/PhaseNotices'
 import { effectiveMarginTargetRate, snapshotCurrentMarginBudget } from './services/configuredMonthlyMarginLedger'
@@ -136,6 +137,7 @@ function CloudLoginScreen({ config, onAuthenticated }: { config: CloudAuthConfig
         {loginError && <div className="cloud-login-error" role="alert">{loginError}</div>}
         <button className="primary" type="submit" disabled={submitting}>{submitting ? 'Accesso in corso…' : 'Accedi'}</button>
       </form>
+      <InstallApp />
     </section>
   </main>
 }
@@ -1271,6 +1273,7 @@ function App() {
   return <div className="app-shell">
     <aside className={menu ? 'sidebar open' : 'sidebar'} tabIndex={0} aria-label="Menu principale scorrevole">
       <div className="brand"><div className="brand-mark">E</div><div><strong>ELIAS</strong><span>BODY SHOP ERP</span></div></div>
+      <InstallApp />
       <button className={view === 'settings' ? 'active' : ''} onClick={openSettings}>⚙ Impostazioni</button>
       {view === 'settings' && <div className="settings-nav">
         <nav>{settingsNav.map((item) => <button key={item.id} className={view === item.id ? 'active' : ''} onClick={() => goToView(item.id)}><Icon name={item.id} /><span>{item.label}</span></button>)}</nav>

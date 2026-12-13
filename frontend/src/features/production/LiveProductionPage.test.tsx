@@ -248,6 +248,23 @@ it('riconosce il link personale aperto in una pagina di Produzione già caricata
  expect(screen.getByLabelText('PIN personale')).toBeInTheDocument()
 })
 
+it('associa un’app appena installata al profilo esistente usando il link personale', async () => {
+ sessionStorage.clear()
+ history.replaceState(null, '', '/production.html')
+ render(<LiveProductionPage />)
+ fireEvent.click(screen.getByText('Associa tablet'))
+ const input = screen.getByLabelText('Link personale del tablet')
+ const fragment = '#company=10000000-0000-0000-0000-000000000001&operator=davide&tablet=' + 'b'.repeat(64)
+ fireEvent.change(input, { target: { value: 'https://other.example/production.html' + fragment } })
+ fireEvent.click(screen.getByRole('button', { name: 'Continua con il PIN' }))
+ expect(screen.getByRole('alert')).toHaveTextContent('Il link non è valido')
+ fireEvent.change(input, { target: { value: location.origin + '/production.html' + fragment } })
+ fireEvent.click(screen.getByRole('button', { name: 'Continua con il PIN' }))
+ expect(await screen.findByLabelText('PIN personale')).toBeInTheDocument()
+ expect(location.hash).toBe('')
+ expect(JSON.parse(localStorage.getItem('body-shop-erp.tablet-pairing.v1') ?? '{}').operatorId).toBe('davide')
+})
+
 it('finds an unplanned vehicle by cone and switches without stopping a colleague or completing a phase',async()=>{
  mocked.rpc.mockImplementation(async(name:string)=>{
   if(name==='production_phase_notices_action')return []

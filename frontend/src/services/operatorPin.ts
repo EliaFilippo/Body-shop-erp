@@ -6,21 +6,38 @@ export function validPairing(value: unknown): value is TabletPairing {
   const p = value as TabletPairing | null
   return !!p && /^[0-9a-f-]{36}$/i.test(p.companyId) && typeof p.operatorId==='string' && !!p.operatorId && p.operatorId.length<=128 && /^[a-f0-9]{64}$/.test(p.pairing)
 }
-export function readTabletPairing(): TabletPairing | null {
-  const params = new URLSearchParams(location.hash.slice(1))
+function pairingFromFragment(fragment: string): TabletPairing | null {
+  const params = new URLSearchParams(fragment.slice(1))
   const incoming = { companyId:params.get('company') || '',operatorId:params.get('operator') || '',pairing:params.get('tablet') || '' }
-  if (validPairing(incoming)) {
-    // Storage restrictions must not turn a valid personal link into an office login.
-    let stored=false
-    try { localStorage.setItem(pairingKey,JSON.stringify(incoming)); stored=true } catch { /* Keep the fragment so a reload can retry. */ }
-    try { requireTabletPin() } catch { /* The React session is also cleared by the activation handler. */ }
-    if(stored)try { history.replaceState(null,'',location.pathname+location.search) } catch { /* The personal link remains usable. */ }
+  return validPairing(incoming) ? incoming : null
+}
+function saveTabletPairing(pairing: TabletPairing) {
+  let stored = false
+  try { localStorage.setItem(pairingKey, JSON.stringify(pairing)); stored = true } catch { /* The current page can still use the pairing. */ }
+  try { requireTabletPin() } catch { /* The React session is also cleared by the activation handler. */ }
+  return stored
+}
+export function readTabletPairing(): TabletPairing | null {
+  const incoming = pairingFromFragment(location.hash)
+  if (incoming) {
+    if (saveTabletPairing(incoming)) {
+      try { history.replaceState(null,'',location.pathname+location.search) } catch { /* The personal link remains usable. */ }
+    }
     return incoming
   }
   try {
     const stored:unknown=JSON.parse(localStorage.getItem(pairingKey)||'null')
     return validPairing(stored)?stored:null
   } catch { return null }
+}
+export function importTabletPairing(link: string): TabletPairing | null {
+  let url: URL
+  try { url = new URL(link) } catch { return null }
+  const production = new URL('production.html', new URL(import.meta.env.BASE_URL, location.origin))
+  if (url.origin !== production.origin || url.pathname !== production.pathname || url.username || url.password) return null
+  const pairing = pairingFromFragment(url.hash)
+  if (pairing) saveTabletPairing(pairing)
+  return pairing
 }
 export function tabletLink(pairing:TabletPairing, baseUrl = new URL('production.html',new URL(import.meta.env.BASE_URL,location.origin)).href) {
   return `${baseUrl}#${new URLSearchParams({ company:pairing.companyId,operator:pairing.operatorId,tablet:pairing.pairing })}`
