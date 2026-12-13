@@ -108,8 +108,12 @@ export function interpolateHours(report: HoursReport, elapsedSeconds: number) {
   const days = report.days.map(day => {
     const workedSeconds = day.workedSeconds + (day.running ? elapsed : 0)
     if (day.artisan) return { ...day, workedSeconds, ordinarySeconds: workedSeconds, extraSeconds: 0 }
-    return { ...day, workedSeconds, ordinarySeconds: day.plannedSeconds === null ? null : Math.min(workedSeconds, day.plannedSeconds),
-      extraSeconds: day.plannedSeconds === null ? null : Math.max(0, workedSeconds - day.plannedSeconds - (day.overtimeGraceSeconds ?? 0)) }
+    if (day.plannedSeconds === null) return { ...day, workedSeconds, ordinarySeconds: null, extraSeconds: null }
+    const threshold = day.overtimeGraceSeconds ?? 0
+    const plannedSeconds = threshold > 0 ? Math.round(day.plannedSeconds) : day.plannedSeconds
+    const overtime = workedSeconds - plannedSeconds
+    return { ...day, workedSeconds, ordinarySeconds: Math.min(workedSeconds, day.plannedSeconds),
+      extraSeconds: overtime >= threshold ? overtime : 0 }
   })
   const unconfigured = days.some(d => !d.artisan && d.plannedSeconds === null && d.workedSeconds > 0)
   return { ...report, days, workedSeconds: days.reduce((sum, d) => sum + d.workedSeconds, 0), unconfigured,

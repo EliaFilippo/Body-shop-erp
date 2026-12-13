@@ -73,7 +73,7 @@ describe('tablet budget clock', () => {
     expect(updated).toMatchObject({ workedSeconds: 58090, extraSeconds: 400 })
     expect(updated.days[1]).toMatchObject({ workedSeconds: 28890, ordinarySeconds: 28890, extraSeconds: 0 })
   })
-  it('deducts the grace period independently from each working day', () => {
+  it('credits all overtime when a day reaches the minimum threshold', () => {
     const report: HoursReport = {
       operatorId: 'a', name: 'A', serverNow: '', from: '2026-12-13', to: '2026-12-14',
       workedSeconds: 0, ordinarySeconds: 0, extraSeconds: 0, unconfigured: false,
@@ -83,8 +83,11 @@ describe('tablet budget clock', () => {
       ],
     }
     const updated = interpolateHours(report, 60)
-    expect(updated.days.map(day => day.extraSeconds)).toEqual([0, 300])
-    expect(updated.extraSeconds).toBe(300)
+    expect(updated.days.map(day => day.extraSeconds)).toEqual([0, 1500])
+    expect(updated.extraSeconds).toBe(1500)
+    report.days[1].workedSeconds = 29999
+    expect(interpolateHours(report, 0).extraSeconds).toBe(0)
+    expect(interpolateHours(report, 1).extraSeconds).toBe(1200)
   })
   it('uses authoritative shared team time and crosses the warning threshold precisely', () => {
     expect(liveCountdown(clock, 5760)).toMatchObject({ seconds: 1440, percent: 20, warning: true })
