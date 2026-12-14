@@ -75,11 +75,13 @@ export function VehicleHistory({ data, query, isRibaPending, renderActions, rend
   return <section className="panel table-panel">
     <div className="panel-head">
       <h3>{title}</h3>
-      <VehicleBillingFilters filter={filter} unbilledCount={unbilledRows.length} ribaCount={ribaRows.length} onChange={setFilter} />
       {filter === 'all' && <select aria-label="Mese di consegna" value={selectedMonth} onChange={event => setMonth(event.target.value)}>
         <option value="">Tutti i mesi</option>
         {[...groups.keys()].map(key => <option key={key} value={key}>{labelForMonth(key)}</option>)}
       </select>}
+    </div>
+    <div className="vehicle-history-billing">
+      <VehicleBillingFilters filter={filter} unbilledCount={unbilledRows.length} ribaCount={ribaRows.length} onChange={setFilter} />
     </div>
     {!groups.size && <p>{emptyMessage}</p>}
     {[...groups].filter(([key]) => !selectedMonth || key === selectedMonth).map(([key, group]) =>
