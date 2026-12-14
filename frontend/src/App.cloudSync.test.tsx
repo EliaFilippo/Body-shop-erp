@@ -29,7 +29,7 @@ vi.mock('./services/database', async (importOriginal) => {
 
 vi.mock('./services/cloudAuth', async (importOriginal) => ({
   ...await importOriginal<typeof import('./services/cloudAuth')>(),
-  getCloudAuthConfig: () => ({ url: 'https://test.supabase.co', anonKey: 'test-public-key' }),
+  getCloudAuthConfig: () => ({ url: 'https://supabase.example.test', anonKey: 'test-public-key' }),
   bootstrapCloudCompany: vi.fn(async () => ({ companyId: 'company-1', companyName: 'Carrozzeria di prova', role: 'owner' })),
 }))
 
@@ -44,6 +44,9 @@ const session = { accessToken: 'test-token', refreshToken: 'test-refresh', userI
 const customer = { id: 'customer-cloud', type: 'Privato' as const, name: 'Cliente cloud', phone: '123', email: '', taxId: '', address: '', createdAt: '2026-09-27T10:00:00Z' }
 
 beforeEach(async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => {
+    throw new Error('La rete è disabilitata nei test della dashboard.')
+  }))
   vi.clearAllMocks()
   vi.mocked(publishProductionJobs).mockReset().mockResolvedValue([])
   localStorage.clear()
@@ -73,9 +76,26 @@ afterEach(async () => {
   cleanup()
   await act(async () => { await Promise.allSettled(pendingSaves) })
   pendingSaves.length = 0
+  vi.unstubAllGlobals()
 })
 
 describe('avvio e salvataggio cloud', () => {
+  it('mostra Operaio e rende visibile il passaggio ad Artigiano nella dashboard', async () => {
+    const remote = (await loadCloudSnapshot('company-1', session, { url: 'https://supabase.example.test', anonKey: 'test-public-key' }))!
+    remote.payload.plannerSettings.operators = [{ id: 'test-op', name: 'Operatore di prova', dailyHours: 8, active: true }]
+    vi.mocked(loadCloudSnapshot).mockResolvedValue(remote)
+    render(<App />)
+    const role = await screen.findByRole('button', { name: 'Artigiano · Operatore di prova' })
+    expect(role).toHaveTextContent('Operaio')
+    expect(role).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(role)
+    expect(role).toHaveTextContent('✓ Artigiano')
+    expect(role).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(role)
+    expect(role).toHaveTextContent('Operaio')
+    expect(role).toHaveAttribute('aria-pressed', 'false')
+  })
+
   it('carica il cloud con revisione locale 12 e payload remoto 10, anche in StrictMode', async () => {
     render(<StrictMode><App /></StrictMode>)
     expect(await screen.findByText('Archivio sincronizzato dal cloud.')).toBeInTheDocument()
@@ -155,7 +175,7 @@ describe('avvio e salvataggio cloud', () => {
     const restores=vi.mocked(restoreCloudDatabase).mock.calls.length
     fireEvent.click(screen.getByRole('button',{name:'Nuovo cliente'}))
     fireEvent.change(screen.getByLabelText('Nome / ragione sociale'),{target:{value:'Bozza da conservare'}})
-    await act(async()=>persistCloudSession({...session,accessToken:'renewed-access',refreshToken:'rotated-refresh'},'office',{url:'https://test.supabase.co',anonKey:'test-public-key'}))
+    await act(async()=>persistCloudSession({...session,accessToken:'renewed-access',refreshToken:'rotated-refresh'},'office',{url:'https://supabase.example.test',anonKey:'test-public-key'}))
     expect(screen.getByLabelText('Nome / ragione sociale')).toHaveValue('Bozza da conservare')
     expect(vi.mocked(restoreCloudDatabase).mock.calls.length).toBe(restores)
     expect(screen.queryByRole('button',{name:'Accedi'})).not.toBeInTheDocument()
@@ -241,7 +261,7 @@ describe('avvio e salvataggio cloud', () => {
     fireEvent.change(screen.getByLabelText('Modello'), { target: { value: 'Panda' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salva vettura' }))
     await screen.findByText('Vettura salvata')
-    const latestRemote = async () => (await loadCloudSnapshot('company-1', session, { url: 'https://test.supabase.co', anonKey: 'test-public-key' }))!.payload
+    const latestRemote = async () => (await loadCloudSnapshot('company-1', session, { url: 'https://supabase.example.test', anonKey: 'test-public-key' }))!.payload
     await waitFor(async () => expect((await latestRemote()).vehicles).toEqual([
       expect.objectContaining({ plate: 'CL123UD', model: 'Panda' }),
     ]))
@@ -325,7 +345,7 @@ describe('avvio e salvataggio cloud', () => {
     fireEvent.change(screen.getByLabelText('Marca'), { target: { value: 'Fiat' } })
     fireEvent.click(screen.getByRole('button', { name: 'Salva vettura' }))
     await waitFor(async () => {
-      const remote = await loadCloudSnapshot('company-1', session, { url: 'https://test.supabase.co', anonKey: 'test-public-key' })
+      const remote = await loadCloudSnapshot('company-1', session, { url: 'https://supabase.example.test', anonKey: 'test-public-key' })
       expect(remote!.payload.vehicles).toEqual([expect.objectContaining({ plate: 'RT123RY', make: 'Fiat' })])
     })
   })

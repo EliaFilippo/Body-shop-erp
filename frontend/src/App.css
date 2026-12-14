@@ -573,6 +573,11 @@ button.work-sheet-print-pending {
 .cone-timer-active{color:#8ee0ae}
 
 
+.operator-roles{flex-wrap:wrap;gap:8px 14px}
+.operator-roles>div{display:flex;align-items:center;gap:6px}
+.operator-roles .operator-role-toggle{font-size:12px;min-height:32px}
+.operator-roles .operator-role-toggle[aria-pressed="true"]{background:#176b42;border-color:#63c88e;color:#fff;font-weight:700}
+.operator-roles .operator-role-toggle:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
 .row-actions .invoice-ready{background:#176b42;border-color:#63c88e;color:#fff;font-weight:700}
 
 .vehicle-history-detail{width:min(95vw,1050px)}
