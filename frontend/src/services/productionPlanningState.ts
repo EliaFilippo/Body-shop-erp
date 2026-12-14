@@ -37,25 +37,38 @@ export function applyProductionPlanningState(data:ErpData,state:ProductionPlanni
   byPhase.set(entry.phaseId,entries)
   entriesByJob.set(entry.jobId,byPhase)
  }
+ const phaseStatesByJob = new Map<string, JobPhase[]>()
+ for (const {jobId, phase} of state.phaseStates ?? []) {
+  const phases = phaseStatesByJob.get(jobId)
+  if (phases) phases.push(phase)
+  else phaseStatesByJob.set(jobId, [phase])
+ }
  const jobs=(data.jobs??[]).map(job=>{
   if(job.status==='Annullata')return job
   const delivered=job.status==='Consegnata'
   const closed=delivered||job.status==='Pronta consegna'
   const closedAt=delivered?job.deliveredAt:job.updatedAt
   const closedBy=delivered?'Ufficio · Consegna':'Ufficio · Chiusura'
+  const jobEntries = entriesByJob.get(job.id)
+  const phaseStates = closed ? undefined : phaseStatesByJob.get(job.id)
+  if (!phaseStates && !jobEntries) return job
   let jobChanged=false
   let phases=[...job.phases]
   const history=[...(job.history??[])]
-  for(const definition of closed?[]:state.phaseStates??[]){
-   const p=definition.phase
-   if(definition.jobId!==job.id||!p?.id||!p.name||!p.serverWorkTracked||!['Da fare','In lavorazione','Completata','Bloccata'].includes(p.status))continue
+  for(const p of phaseStates ?? []){
+   if(!p?.id||!p.name||!p.serverWorkTracked||!['Da fare','In lavorazione','Completata','Bloccata'].includes(p.status))continue
    const index=phases.findIndex(phase=>phase.id===p.id),base=index>=0?phases[index]:undefined
+   const entries = jobEntries?.get(p.id)
+   // Running time is derived from the timer start. Persist the closed segments.
+   const recordedMinutes = entries && p.status === 'In lavorazione'
+    ? entries.reduce((sum, entry) => sum + entry.closedSeconds / 60, 0)
+    : p.actualMinutes
    const merged:JobPhase={...p,...base,estimatedMinutes:base?.estimatedMinutes??p.estimatedMinutes??0,notes:base?.notes??p.notes??'',blockedReason:base?.blockedReason??p.blockedReason??'',operatorAssignments:base?.operatorAssignments??p.operatorAssignments??[],
     id:p.id,name:p.name,requiredSkill:base?.requiredSkill||p.requiredSkill||p.name,status:p.status,notRequired:false,
     manualWorkTracked:p.manualWorkTracked,manualOnlyStationWork:p.manualOnlyStationWork,manualExtra:p.manualExtra,serverWorkTracked:true,
     remainingTimeUnknown:!!p.remainingTimeUnknown&&!(Number(base?.estimatedMinutes??p.estimatedMinutes)>0||Number(base?.sharedTimeMinutes??p.sharedTimeMinutes)>0),
     actualMinutes:p.status==='Completata'&&Number.isFinite(p.tabletWorkedSeconds)&&p.tabletWorkedSeconds!>=0?p.tabletWorkedSeconds!/60
-     :Number.isFinite(p.actualMinutes)&&p.actualMinutes>=0?p.actualMinutes:base?.actualMinutes??0,startedAt:p.startedAt,
+     :Number.isFinite(recordedMinutes)&&recordedMinutes>=0?recordedMinutes:base?.actualMinutes??0,startedAt:p.startedAt,
     technicalWaitMinutes:Math.max(base?.technicalWaitMinutes??0,p.technicalWaitMinutes??0),
     technicalWaitBlocksPhaseNames:[...new Set([...(base?.technicalWaitBlocksPhaseNames??[]),...(p.technicalWaitBlocksPhaseNames??[])])]}
    if(p.status==='Completata'){
@@ -75,7 +88,7 @@ export function applyProductionPlanningState(data:ErpData,state:ProductionPlanni
   // A delivery can reach the cloud before the office imports a newly started extra phase.
   // The server still returns the closed segments, even for jobs no longer in the planner.
   if(closed){
-   for(const [id,entries] of entriesByJob.get(job.id)??[]){
+   for(const [id,entries] of jobEntries??[]){
     const name=manualPhaseNames.get(id)
     if(!name||phases.some(phase=>phase.id===id)||entries.some(entry=>entry.runningSince)||!entries.some(entry=>entry.lastEndedAt))continue
     phases.push({id,name,requiredSkill:name,status:'Completata',estimatedMinutes:0,
@@ -91,11 +104,11 @@ export function applyProductionPlanningState(data:ErpData,state:ProductionPlanni
   }
   phases=phases.map(phase=>{
    if(!closed&&phase.status==='Completata'&&!phase.serverWorkTracked)return phase
-   const entries=entriesByJob.get(job.id)?.get(phase.id)
+   const entries=jobEntries?.get(phase.id)
    if(!entries||(closed&&entries.some(entry=>entry.runningSince)))return phase
    const assignments:JobPhaseOperatorAssignment[]=entries.map(e=>({
     id:'tablet:'+e.operatorId,operatorName:e.operatorName,startedAt:e.runningSince||e.firstStartedAt,
-    ...(e.runningSince?{}:{endedAt:e.lastEndedAt||state.serverNow}),
+    ...(e.runningSince?{}:{endedAt:e.lastEndedAt||e.firstStartedAt}),
     workedMinutes:e.closedSeconds/60,activityStatus:e.runningSince?'Attivo':'Concluso',
    }))
    const operatorAssignments=[...(phase.operatorAssignments??[]).filter(a=>!a.id.startsWith('tablet:')), ...assignments]
