@@ -1295,6 +1295,11 @@ export interface MarginPlanningSnapshot {
 }
 export interface NightlyEconomicSnapshot {
  margin?: MarginPlanningSnapshot
+ attendance?: {
+  from: string
+  through: string
+  shortfalls: Array<{ date: string; operatorId: string; plannedSeconds: number; workedSeconds: number }>
+ }
  observationStart?:string|null;observationDays?:number
  monthKey:string;plannedFor:string;asOf:string;monthlyGoal:number;realizedNetRevenue:number;residualRevenue:number
  productiveHours:number;paidHours:number;accruedOperatingCosts:number;payrollInMonthlyCosts:boolean

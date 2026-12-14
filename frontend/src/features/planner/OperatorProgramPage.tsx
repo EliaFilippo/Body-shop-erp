@@ -61,6 +61,8 @@ export function OperatorProgramPage({ data, onChange, onSaveAbsences, connection
       : { operatorId: operator.id, operatorName: operator.name, date, revision: 0, tasks: [] }
   }).sort((a,b) => a.operatorName.localeCompare(b.operatorName,'it-IT')), [visiblePrograms, data.plannerSettings, date, closed, waiting])
   const history = useMemo(() => (data.operatorProgramHistory ?? []).filter((item) => item.date === date).slice(0, 6), [data.operatorProgramHistory, date])
+  const attendance = [data.nightlyPlanning?.economics, ...(data.nightlyPlanning?.economicsHistory ?? [])]
+    .map(item => item?.attendance).find(item => item && date >= item.from && date <= item.through)
   const attendanceMinutes=(id:string)=>workingMinutesForDate(date,data.plannerSettings,data.plannerSettings.operators.find(o=>o.id===id))
   const idleReason=(id:string)=>{
     const op=data.plannerSettings.operators.find(o=>o.id===id)!
@@ -173,8 +175,12 @@ export function OperatorProgramPage({ data, onChange, onSaveAbsences, connection
       <p>Timer attivi: verde = nei tempi; rosso = fuori tempo. Aggiornamento ogni 5 secondi. Le schede programmate restano neutre.</p>
       {message&&<p role="status">{message}</p>}
       <div className="week-grid">
-        {programs.map((program) => <article className="day-card" key={program.operatorId}>
+        {programs.map((program) => {
+          const shortfall = attendance?.shortfalls.find(row => row.date === date && row.operatorId === program.operatorId)
+          return <article className="day-card" key={program.operatorId}>
           <div className="day-head"><strong>{program.operatorName}</strong><span>{program.revision ? `rev. ${program.revision}` : 'Senza assegnazioni'}</span></div>
+          {shortfall && <p><strong>{shortfall.workedSeconds === 0 ? 'Assenza automatica · nessuna ora registrata' : 'Ore mancanti a fine giornata'}</strong>
+            {' · '}{Math.round((shortfall.plannedSeconds - shortfall.workedSeconds) / 60)} min mancanti rispetto all’orario assegnato.</p>}
           {onSaveAbsences && <OperatorAbsences key={date} operatorId={program.operatorId} operatorName={program.operatorName}
             date={date} absences={data.plannerSettings.absences} onSave={saveAbsences} />}
           <p>{Math.round(program.tasks.reduce((sum,task)=>sum+task.plannedMinutes,0))} min programmati / {Math.round(attendanceMinutes(program.operatorId))} min di presenza</p><div className="day-jobs">
@@ -193,7 +199,7 @@ export function OperatorProgramPage({ data, onChange, onSaveAbsences, connection
             </div>)}
             {!program.tasks.length && <small>{idleReason(program.operatorId)}</small>}
           </div>
-        </article>)}
+        </article>})}
         {!programs.length && <article className="day-card"><div className="day-head"><strong>Nessun programma disponibile</strong></div><small>Esegui Ricalcola piano per generare il piano giornaliero.</small></article>}
       </div>
     </section>

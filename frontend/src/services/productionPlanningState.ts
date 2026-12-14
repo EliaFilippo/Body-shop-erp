@@ -15,6 +15,7 @@ export interface DailyProductionWork {date:string;operatorId:string;productiveSe
 export interface VehicleWork { date: string; operatorId: string; seconds: number }
 export interface ProductionPlanningState {
  serverNow:string;entries:PlanningEntry[];dailyWork?:DailyProductionWork[]
+ attendance?: { from: string; through: string; hours: Array<{ date: string; operatorId: string; seconds: number }> }
  vehicleWork?: VehicleWork[]
  phaseStates?:Array<{jobId:string;phase:JobPhase}>;checks?:PhaseCheckUpdate[]
 }

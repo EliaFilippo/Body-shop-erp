@@ -156,3 +156,36 @@ it('uses the saved custom goal instead of a stale legacy revenue goal',()=>{
  data.plannerSettings.monthlyRevenueGoalManual=0
  expect(calculateNightlyEconomics(data,state,'2026-09-15').monthlyGoal).toBe(0)
 })
+
+it('checks closed days against the daily quota, including artisans and partial shifts',()=>{
+ const {data,state}=setup()
+ const net=data.plannerSettings
+ net.operators[0].dailyHours=6+40/60
+ net.operators[0].weeklySchedule=structuredClone(net.weeklyWorkSchedule)
+ net.operators.push({id:'b',name:'B',active:true,dailyHours:8,
+  artisanHistory:[{from:'2026-09-01',artisan:true}]})
+ net.operators.push({id:'c',name:'C',active:true,dailyHours:5})
+ net.absences=[{id:'confirmed',operatorId:'c',startDate:'2026-09-14',endDate:'2026-09-14',hoursPerDay:null,reason:'Assenza confermata'}]
+ state.attendance={from:'2026-09-14',through:'2026-09-15',hours:[
+  {date:'2026-09-14',operatorId:'a',seconds:24000},
+  {date:'2026-09-15',operatorId:'b',seconds:60},
+ ]}
+ state.dailyWork=[]
+ const full=calculateNightlyEconomics(data,state,'2026-09-15')
+ expect(full.attendance?.shortfalls).toEqual([
+  {date:'2026-09-14',operatorId:'b',plannedSeconds:28800,workedSeconds:0},
+ ])
+ const registered={...state,attendance:{...state.attendance,hours:[
+  ...state.attendance.hours,{date:'2026-09-14',operatorId:'b',seconds:28800},
+ ]}}
+ const corrected=calculateNightlyEconomics(data,registered,'2026-09-15')
+ expect(corrected.attendance?.shortfalls).toEqual([])
+ expect(full.remainingProductiveHours).toBeLessThan(corrected.remainingProductiveHours)
+ expect(full.targetHourlyRate).toBeGreaterThan(corrected.targetHourlyRate!)
+ expect(full.monthlyGoal).toBe(corrected.monthlyGoal)
+ state.attendance.hours[0].seconds=21600
+ const partial=calculateNightlyEconomics(data,state,'2026-09-15')
+ expect(partial.attendance?.shortfalls[0]).toEqual({
+  date:'2026-09-14',operatorId:'a',plannedSeconds:24000,workedSeconds:21600,
+ })
+})

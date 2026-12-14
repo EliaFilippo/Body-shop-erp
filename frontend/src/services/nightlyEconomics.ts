@@ -38,9 +38,44 @@ export function calculateNightlyEconomics(data:ErpData,state:ProductionPlanningS
  const accruedCosts=monthlyFixedCosts*elapsedFraction+laborCosts+historicalOperatingCosts+(payroll?payroll.amount-configuredPayroll:0)
  const operators=settings.operators.filter(o=>o.active)
  const manual=settings.internalCostSettings?.productiveCapacity
+ const attendance=state.attendance
+ const attendanceHours=new Map(attendance?.hours.map(row=>[`${row.date}/${row.operatorId}`,row.seconds]))
+ const historicalHours=new Map((data.historicalActuals??[]).flatMap(row=>row.kind==='hours'
+  ? [[`${row.date}/${row.operatorId}`,row.paidSeconds] as const] : []))
+ const shortfalls:NonNullable<NightlyEconomicSnapshot['attendance']>['shortfalls']=[]
+ const ordinarySettings={...settings,operatorDayExtensions:[]}
+ const fullSchedule={...ordinarySettings,absences:[],holidays:[],closures:[],companyClosures:[]}
+ const plannedMinutes=(date:string,op:typeof operators[number])=>{
+  if(!attendance||date<attendance.from)return workingMinutesForDate(date,settings,op)
+  const available=workingMinutesForDate(date,ordinarySettings,op)
+  if(!available)return 0
+  const scheduled=workingMinutesForDate(date,fullSchedule,op)
+  const reduction=Math.max(0,scheduled-available)
+  return Math.max(0,Math.round(safe(op.dailyHours)*60)-reduction)
+ }
+ let checkedMonthlyHours=0,missingMonthlyHours=0
+ if(attendance){
+  for(let date=attendance.from;date<=attendance.through&&date<asOfDay;date=addDays(date,1)){
+   for(const op of operators){
+    const plannedSeconds=plannedMinutes(date,op)*60
+    const key=`${date}/${op.id}`
+    const workedSeconds=Math.round(safe(attendanceHours.get(key)??historicalHours.get(key)))
+    if(plannedSeconds<=0)continue
+    if(date>=start&&date<=end){
+     checkedMonthlyHours+=plannedSeconds/3600
+     missingMonthlyHours+=Math.max(0,plannedSeconds-workedSeconds)/3600
+    }
+    if(workedSeconds<plannedSeconds)shortfalls.push({date,operatorId:op.id,plannedSeconds,workedSeconds})
+   }
+  }
+ }
  const calendarDates:string[]=[]
  for(let d=start;d<=end;d=addDays(d,1))if(isWorkingDate(d,settings))calendarDates.push(d)
- const theoretical=(date:string)=>operators.length?operators.reduce((sum,op)=>sum+workingMinutesForDate(date,settings,op)/60,0):
+ const theoretical=(date:string)=>operators.length?operators.reduce((sum,op)=>{
+  const extension=attendance&&date>=attendance.from
+   ? Math.max(0,workingMinutesForDate(date,settings,op)-workingMinutesForDate(date,ordinarySettings,op)) : 0
+  return sum+(plannedMinutes(date,op)+extension)/60
+ },0):
   isWorkingDate(date,settings)&&calendarDates.length?safe(manual?.productiveOperators)*safe(manual?.hoursPerOperatorPerDay)*safe(manual?.workingDaysPerMonth)/calendarDates.length:0
  const dates:Array<{date:string;hours:number}>=[]
  const firstByOperator=new Map(operators.map(op=>[op.id,work.filter(e=>e.operatorId===op.id&&(safe(e.paidSeconds)>0||safe(e.productiveSeconds)>0)).map(e=>e.date).sort()[0]]))
@@ -48,12 +83,19 @@ export function calculateNightlyEconomics(data:ErpData,state:ProductionPlanningS
  let elapsedScheduledHours=0,elapsedProductiveHours=0
  for(let d=start;d<=end;d=addDays(d,1)){
   const hours=theoretical(d)
-  if(d<plannedFor&&d<asOfDay)elapsedScheduledHours+=operators.reduce((sum,op)=>sum+(firstByOperator.get(op.id)&&d>=firstByOperator.get(op.id)!?workingMinutesForDate(d,settings,op)/60:0),0)
+  if(d<plannedFor&&d<asOfDay)elapsedScheduledHours+=operators.reduce((sum,op)=>sum+(
+   (attendance&&d>=attendance.from&&d<=attendance.through)|| (firstByOperator.get(op.id)&&d>=firstByOperator.get(op.id)!)
+    ? plannedMinutes(d,op)/60 : 0),0)
   if(d>=plannedFor&&hours>0)dates.push({date:d,hours})
  }
  for(const e of work)if(e.date<plannedFor&&e.date<asOfDay)elapsedProductiveHours+=safe(e.productiveSeconds)/3600
  const measured=completedObservedDates.size>=5&&operators.length>0&&operators.every(op=>Boolean(firstByOperator.get(op.id)))&&elapsedScheduledHours>0&&elapsedProductiveHours>0
- const utilization=measured?Math.min(1,elapsedProductiveHours/elapsedScheduledHours):Math.min(1,safe(manual?.efficiencyPercent??settings.efficiencyPercent)/100)
+ // Observed productivity already reflects unattended time. Until there is enough
+ // history, fold the observed shortfall into configured capacity over the known and remaining shifts.
+ const weightedHours=checkedMonthlyHours+dates.reduce((sum,date)=>sum+date.hours,0)
+ const attendanceFactor=weightedHours>0?Math.max(0,1-missingMonthlyHours/weightedHours):1
+ const utilization=measured?Math.min(1,elapsedProductiveHours/elapsedScheduledHours)
+  :Math.min(1,safe(manual?.efficiencyPercent??settings.efficiencyPercent)/100)*attendanceFactor
  const forecast=dates.map(d=>({date:d.date,hours:Math.max(0,d.hours*utilization-work.filter(e=>e.date===d.date).reduce((sum,e)=>sum+safe(e.productiveSeconds)/3600,0))}))
  const remainingProductiveHours=forecast.reduce((sum,d)=>sum+d.hours,0)
  const monthlyGoal=safe(settings.monthlyRevenueGoalMode==='custom'?settings.monthlyRevenueGoalManual??settings.monthlyRevenueGoal:settings.monthlyRevenueGoal)
@@ -82,7 +124,8 @@ export function calculateNightlyEconomics(data:ErpData,state:ProductionPlanningS
  if(monthlyGoal>0&&monthlyFixedCosts>monthlyGoal)warnings.push('L’obiettivo mensile è inferiore ai costi mensili configurati.')
  if(remainingProductiveHours<=0&&residualRevenue>0)warnings.push('Nessuna capacità produttiva residua nel mese: obiettivo da ripianificare.')
  const margin=serverMarginSnapshot(data,state)
- return {...(margin?{margin}:{}),monthKey,plannedFor,asOf:state.serverNow,monthlyGoal,realizedNetRevenue,residualRevenue:round(residualRevenue),
+ return {...(margin?{margin}:{}),...(attendance?{attendance:{from:attendance.from,through:attendance.through,shortfalls}}:{}),
+  monthKey,plannedFor,asOf:state.serverNow,monthlyGoal,realizedNetRevenue,residualRevenue:round(residualRevenue),
   observationStart,observationDays:round(observedDays),productiveHours:round(productiveHours),paidHours:round(paidHours),accruedOperatingCosts:round(accruedCosts),payrollInMonthlyCosts,
   realHourlyCost:productiveHours>0&&monthlyFixedCosts>0&&!missingLaborCost?round(accruedCosts/productiveHours):null,
   targetHourlyRate,remainingProductiveHours:round(remainingProductiveHours),utilizationPercent:round(utilization*100),capacitySource:measured?'observed':'configured',
