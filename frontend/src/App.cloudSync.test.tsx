@@ -253,8 +253,22 @@ describe('avvio e salvataggio cloud', () => {
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Stato vettura CL123UD' }), { target: { value: 'da-pianificare' } })
     await waitFor(async () => expect((await latestRemote()).vehicles[0].coneNumber).toBe(1))
+    const send = vi.mocked(updateCloudSnapshot).getMockImplementation()!
+    let acknowledgeDelivery!: () => void
+    const deliveryAcknowledged = new Promise<void>(resolve => { acknowledgeDelivery = resolve })
+    vi.mocked(updateCloudSnapshot).mockImplementation(async (...args) => {
+      if (args[2].vehicles.some(vehicle => vehicle.plate === 'CL123UD' && vehicle.status === 'consegnata')) {
+        await deliveryAcknowledged
+      }
+      return send(...args)
+    })
     fireEvent.change(screen.getByRole('combobox', { name: 'Stato vettura CL123UD' }), { target: { value: 'consegnata' } })
-    expect(screen.getByRole('heading', { name: 'Guadagno alla consegna · CL123UD' })).toBeInTheDocument()
+    expect(screen.getByText('· Consegna in attesa di conferma')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Guadagno alla consegna · CL123UD' })).not.toBeInTheDocument()
+    await waitFor(async () => expect((await loadDatabase()).vehicles[0]).toMatchObject({ status: 'consegnata', coneNumber: null }))
+    expect((await latestRemote()).vehicles[0].status).toBe('da-pianificare')
+    acknowledgeDelivery()
+    expect(await screen.findByRole('heading', { name: 'Guadagno alla consegna · CL123UD' })).toBeInTheDocument()
     await waitFor(async () => {
       const remote = await latestRemote()
       expect(remote.vehicles[0]).toMatchObject({ status: 'consegnata', coneNumber: null })

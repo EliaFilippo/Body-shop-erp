@@ -54,13 +54,13 @@ function remember(key: string, snapshot: CloudSnapshot) {
   acknowledged.set(key, structuredClone(snapshot))
   if (acknowledged.size > 4) acknowledged.delete(acknowledged.keys().next().value!)
 }
-function sameJson(a: unknown, b: unknown): boolean {
+export function sameSnapshotValue(a: unknown, b: unknown): boolean {
   if (a === b) return true
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
-  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v,i) => sameJson(v,b[i]))
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v,i) => sameSnapshotValue(v,b[i]))
   const aa=a as Record<string,unknown>, bb=b as Record<string,unknown>
   const keys=Object.keys(aa).filter(k=>aa[k]!==undefined), other=Object.keys(bb).filter(k=>bb[k]!==undefined)
-  return keys.length===other.length && keys.every(k=>Object.hasOwn(bb,k) && sameJson(aa[k],bb[k]))
+  return keys.length===other.length && keys.every(k=>Object.hasOwn(bb,k) && sameSnapshotValue(aa[k],bb[k]))
 }
 
 async function responseMessage(response: Response) {
@@ -112,7 +112,7 @@ export async function updateCloudSnapshot(companyId: string, expectedRevision: n
   const base=baseline?.revision===expectedRevision ? baseline.payload as unknown as Record<string,unknown> : undefined
   const changes: Record<string,unknown>=Object.create(null)
   for (const field of Object.keys(values)) {
-    if(values[field]!==undefined && (!base || !sameJson(values[field],base[field]))) changes[field]=values[field]
+    if(values[field]!==undefined && (!base || !sameSnapshotValue(values[field],base[field]))) changes[field]=values[field]
   }
   const removeKeys=base ? Object.keys(base).filter(field=>values[field]===undefined) : []
   // Device bookkeeping alone is not a business edit and needs no cloud revision.
@@ -130,7 +130,7 @@ export async function updateCloudSnapshot(companyId: string, expectedRevision: n
   if (!rows[0]) {
     const remote=await loadCloudSnapshot(companyId,session,config,fetcher)
     const business=(value:ErpData)=>Object.fromEntries(Object.entries(value).filter(([field])=>!['dbRevision','dbUpdatedAt'].includes(field)))
-    if(remote && sameJson(business(remote.payload),business(sent)))return remote
+    if(remote && sameSnapshotValue(business(remote.payload),business(sent)))return remote
     throw new CloudSnapshotConflictError()
   }
   if(rows[0].company_id!==companyId || Number(rows[0].revision)!==expectedRevision+1) throw new Error('Conferma del salvataggio cloud non valida. I dati locali sono conservati.')
