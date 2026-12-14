@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { LiveProductionPage } from './LiveProductionPage'
 
 const mocked = vi.hoisted(() => ({ rpc: vi.fn() }))
@@ -15,9 +15,35 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([{ company_id: 'c1', role: 'production' }]))))
   mocked.rpc.mockReset()
 })
-afterEach(() => { cleanup();localStorage.clear();history.replaceState(null,'','/'); sessionStorage.clear(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup();vi.useRealTimers();localStorage.clear();history.replaceState(null,'','/'); sessionStorage.clear(); vi.unstubAllGlobals() })
 
 describe('profilo tablet', () => {
+  it('reduces idle polling and refreshes immediately after Start', async () => {
+    vi.useFakeTimers()
+    let running = false
+    const readCount = () => mocked.rpc.mock.calls.filter(([name]) => name === 'production_live_feed').length
+    mocked.rpc.mockImplementation(async (name: string) => {
+      if (name === 'production_timer_action') { running = true; return null }
+      if (name !== 'production_live_feed') return []
+      return {
+        companyId: 'c1', role: 'production', operatorName: 'Mario', serverNow: new Date().toISOString(), members: [],
+        jobs: [{ jobId: 'j1', plate: 'AA123BB', number: '1', operators: [],
+          activeCount: running ? 1 : 0, ownStatus: running ? 'running' : 'finished',
+          remainingSeconds: 600, remainingPercent: 100, ownPhaseId: 'paint',
+          phases: [{ id: 'paint', name: 'Verniciatura', status: 'Da fare', notRequired: false }] }],
+      }
+    })
+    await act(async () => { render(<LiveProductionPage />) })
+    expect(readCount()).toBe(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(readCount()).toBe(1)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start' })) })
+    expect(readCount()).toBe(2)
+    expect(screen.getByText('Il tuo timer è attivo')).toBeInTheDocument()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000) })
+    expect(readCount()).toBe(3)
+  })
+
   it('mostra il tempo assegnato e il tempo personale di ogni fase, anche dopo il visto', async () => {
     mocked.rpc.mockImplementation(async (name: string) => {
       if (name === 'production_phase_notices_action') return []

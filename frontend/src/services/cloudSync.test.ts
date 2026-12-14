@@ -103,7 +103,7 @@ it('recognizes a committed save whose response was lost without writing it twice
 it('does not write a new cloud revision when only local bookkeeping changed',async()=>{
  const fetcher=vi.fn(async()=>Response.json([{company_id:'company-1',revision:7,payload:emptyData}]))
  await loadCloudSnapshot('company-1',session,config,fetcher)
- const saved=await updateCloudSnapshot('company-1',7,{...structuredClone(emptyData),dbRevision:999,dbUpdatedAt:'now'},session,config,fetcher)
+ const saved=await updateCloudSnapshot('company-1',7,{...structuredClone(emptyData),dbRevision:999,dbUpdatedAt:'now',productionPlanningSampleAt:'2026-12-14T08:00:00Z'},session,config,fetcher)
  expect(fetcher).toHaveBeenCalledTimes(1)
  expect(saved.revision).toBe(7)
 })

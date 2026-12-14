@@ -68,6 +68,8 @@ export function LiveProductionPage() {
   const [tick, setTick] = useState(0)
   const tabletNotices = useTabletNotices(companyId, session, config, feed?.jobs.map(job => job.jobId) ?? [])
   useCloudSessionRenewal(session,config,next=>setSession(current=>current?.userId===next.userId?next:current),()=>{setSession(null);setFeed(null);setCompanyId('');setSnapshot(null)})
+  const pollDelay = useRef(5000)
+  const schedulePoll = useRef<(() => void) | null>(null)
   const lastSample = useRef(-Infinity)
   const actionLock = useRef(false)
   const readRequest = useRef<AbortController | null>(null)
@@ -82,11 +84,20 @@ export function LiveProductionPage() {
     try {
       const result = await productionRpc<LiveFeed>('production_live_feed', { p_company_id: companyId }, session, config, undefined, request.signal)
       if (request.signal.aborted) return
+      const liveWork = result.jobs.some(job => job.activeCount > 0 || job.ownStatus === 'running')
+        || Boolean(result.activity?.kind) || Boolean(result.today?.days.some(day => day.running))
+      pollDelay.current = liveWork ? 5000 : 15000
       setFeed(result); lastSample.current = performance.now(); setError('')
     } catch (e) {
-      if (!request.signal.aborted) setError(e instanceof Error && e.name !== 'TimeoutError' ? e.message : 'Il tablet non è riuscito ad aggiornare lo stato. Riprova a caricarlo.')
+      if (!request.signal.aborted) {
+        pollDelay.current = 5000
+        setError(e instanceof Error && e.name !== 'TimeoutError' ? e.message : 'Il tablet non è riuscito ad aggiornare lo stato. Riprova a caricarlo.')
+      }
     } finally {
-      if (readRequest.current === request) readRequest.current = null
+      if (readRequest.current === request) {
+        readRequest.current = null
+        schedulePoll.current?.()
+      }
     }
   }, [session, companyId])
 
@@ -115,16 +126,24 @@ export function LiveProductionPage() {
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
-    const poll = async () => {
-      if (!document.hidden && !actionLock.current) await refresh()
-      if (!stopped) timer = setTimeout(poll, 5000)
+    const schedule = () => {
+      clearTimeout(timer)
+      if (!stopped && !document.hidden) timer = setTimeout(poll, pollDelay.current)
     }
-    void poll()
-    const visibility = () => { if (!document.hidden && !actionLock.current) void refresh() }
+    const poll = () => {
+      if (actionLock.current || readRequest.current) schedule()
+      else if (!document.hidden) void refresh()
+    }
+    schedulePoll.current = schedule
+    if (config && session && companyId) poll()
+    const visibility = () => {
+      clearTimeout(timer)
+      if (!document.hidden && config && session && companyId) poll()
+    }
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('online', visibility)
-    return () => { stopped = true; clearTimeout(timer); cancelRead(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', visibility) }
-  }, [refresh, cancelRead])
+    return () => { stopped = true; schedulePoll.current = null; clearTimeout(timer); cancelRead(); document.removeEventListener('visibilitychange', visibility); window.removeEventListener('online', visibility) }
+  }, [refresh, cancelRead, session, companyId])
   useEffect(() => { const timer = setInterval(() => setTick(t => t + 1), 1000); return () => clearInterval(timer) }, [])
   void tick
 
@@ -145,7 +164,7 @@ export function LiveProductionPage() {
       if (jobId) setJobActionError({jobId, message})
       else setError(message)
     }
-    finally { actionLock.current = false; setBusy(false) }
+    finally { actionLock.current = false; setBusy(false); schedulePoll.current?.() }
   }
   async function logout() {
     if (!session || !config) return
@@ -231,7 +250,7 @@ export function LiveProductionPage() {
       <button disabled={busy}>Accedi</button><p>Usa il tuo account aziendale personale.</p></form></details>}
     {session && feed && <>
       {!feed.operatorName && <p className="live-alert">Il titolare deve collegare questo account al tuo operatore prima di avviare il lavoro.</p>}
-      <p role="status">{stale ? 'Collegamento interrotto: il tempo sul server continua. I comandi sono sospesi finché la connessione non torna.' : 'Tablet aggiornato · sincronizzazione ogni 5 secondi'}</p>
+      <p role="status">{stale ? 'Collegamento interrotto: il tempo sul server continua. I comandi sono sospesi finché la connessione non torna.' : 'Tablet aggiornato'}</p>
       {feed.role === 'production' && feed.operatorName && config && <MonthlyEmployeeHours connection={{ companyId, session, config }} />}
       {feed.role === 'production' && feed.operatorName && session && config && <TabletEfficiency connection={{ companyId, session, config }} operatorName={feed.operatorName} />}
       {feed.operatorName && <OperatorActivities activity={feed.activity} busy={busy} stale={stale} elapsed={(performance.now()-lastSample.current)/1000} onAction={kind=>void act('production_activity_action',{p_kind:kind})}/>}
