@@ -6,6 +6,7 @@ import { vehicleReadyForInvoice } from '../../services/finance'
 import { isVehicleDeliveredStatus } from '../../services/vehicleStatuses'
 import { indexVehicleJobs, isArchivedVehicle } from '../../services/vehicleArchive'
 import { VehicleWorkDetails } from './ArchivedVehicleDetails'
+import { VehicleBillingFilters, type VehicleBillingFilter } from './VehicleBillingFilters'
 
 const deliveryDay = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -26,7 +27,7 @@ export function VehicleHistory({ data, query, isRibaPending, renderActions, rend
   renderStatus: (vehicle: Vehicle, fallback?: VehicleStatus) => ReactNode
 }) {
   const [month, setMonth] = useState('')
-  const [filter, setFilter] = useState<'all' | 'unbilled' | 'riba'>('all')
+  const [filter, setFilter] = useState<VehicleBillingFilter>('all')
   const [selectedId, setSelectedId] = useState<string>()
   const customers = new Map(data.customers.map(customer => [customer.id, customer.name]))
   const jobsFor = indexVehicleJobs(data.jobs ?? [])
@@ -74,19 +75,7 @@ export function VehicleHistory({ data, query, isRibaPending, renderActions, rend
   return <section className="panel table-panel">
     <div className="panel-head">
       <h3>{title}</h3>
-      <div className="row-actions vehicle-history-filters">
-        <button type="button" aria-pressed={filter === 'unbilled'} onClick={() => setFilter(filter === 'unbilled' ? 'all' : 'unbilled')}
-          disabled={filter !== 'unbilled' && unbilledRows.length === 0}
-          style={unbilledRows.length ? { background: '#166534', borderColor: '#15803d', color: '#fff' } : undefined}>
-          {unbilledRows.length ? `Ci sono vetture da fatturare (${unbilledRows.length})` : 'Nessuna vettura da fatturare'}
-        </button>
-        <button type="button" aria-pressed={filter === 'riba'} onClick={() => setFilter(filter === 'riba' ? 'all' : 'riba')}
-          disabled={filter !== 'riba' && ribaRows.length === 0}
-          style={ribaRows.length ? { background: '#166534', borderColor: '#15803d', color: '#fff' } : undefined}>
-          {ribaRows.length ? `Ci sono Ri.Ba. da caricare (${ribaRows.length})` : 'Nessuna Ri.Ba. da caricare'}
-        </button>
-        {filter !== 'all' && <button type="button" onClick={() => setFilter('all')}>Mostra tutte</button>}
-      </div>
+      <VehicleBillingFilters filter={filter} unbilledCount={unbilledRows.length} ribaCount={ribaRows.length} onChange={setFilter} />
       {filter === 'all' && <select aria-label="Mese di consegna" value={selectedMonth} onChange={event => setMonth(event.target.value)}>
         <option value="">Tutti i mesi</option>
         {[...groups.keys()].map(key => <option key={key} value={key}>{labelForMonth(key)}</option>)}

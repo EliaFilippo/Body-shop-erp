@@ -13,6 +13,7 @@ vi.mock('./services/database', () => ({
 }))
 
 import App from './App'
+import { createInvoice } from './services/finance'
 
 const existingVehicle = {
   customerId: 'c-ui-1',
@@ -87,6 +88,41 @@ const vehicleFixture = (id: string, plate: string): NonNullable<ErpData['vehicle
 describe('vehicle save UI flow', () => {
   beforeEach(() => {
     persistedData = baseData()
+  })
+
+  it('filtra in Gestione coni le sole vetture in lavorazione da fatturare o con Ri.Ba. da caricare', async () => {
+    persistedData.vehicles = [
+      { ...vehicleFixture('1', 'AA123AA'), status: 'in-lavorazione', coneNumber: 1, expectedRevenue: 200 },
+      { ...vehicleFixture('2', 'BB123BB'), status: 'verniciatura', coneNumber: 2, expectedRevenue: 300 },
+      { ...vehicleFixture('3', 'CC123CC'), status: 'consegnata', deliveredAt: '2026-12-10', expectedRevenue: 400 },
+      { ...vehicleFixture('4', 'DD123DD'), status: 'accettata', coneNumber: 4, billingStatus: 'Da fatturare' },
+    ]
+    persistedData = createInvoice(persistedData, {
+      customerId: 'c-ui-1', vehicleIds: ['2', '3'], number: 'PROVA-RIBA', issueDate: '2026-12-14', paymentMethod: 'R.I.B.A.',
+    })
+
+    render(<App />)
+    await screen.findByText('Archivio pronto')
+    fireEvent.click(screen.getByRole('button', { name: /Gestione coni/ }))
+    const riba = await screen.findByRole('button', { name: 'Ci sono Ri.Ba. da caricare (1)' })
+    const invoices = screen.getByRole('button', { name: 'Ci sono vetture da fatturare (1)' })
+    expect(riba).toHaveStyle({ background: '#166534' })
+    expect(invoices).toHaveStyle({ background: '#166534' })
+    fireEvent.click(riba)
+    expect(riba).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('BB123BB')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ri.Ba. da caricare' })).toBeEnabled()
+    for (const plate of ['AA123AA', 'CC123CC', 'DD123DD']) expect(screen.queryByText(plate)).not.toBeInTheDocument()
+
+    fireEvent.click(invoices)
+    expect(invoices).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('AA123AA')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Fattura$/ })).toBeEnabled()
+    expect(screen.queryByText('BB123BB')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mostra tutte' }))
+    expect(screen.getByRole('heading', { name: 'Coni da 1 a 30' })).toBeInTheDocument()
+    expect(screen.getAllByText('BB123BB').length).toBeGreaterThan(0)
   })
 
   it('NO ECONOMIC TOAST ON VEHICLE SAVE: PASS', async () => {
