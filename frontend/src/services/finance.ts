@@ -570,7 +570,30 @@ export function matchingRibaBatches(data: Pick<ErpData, 'ribaBatches'>, bankId: 
 }
 
 export function canAppendRibaBatch(batch: RibaBatch) {
-  return batch.status === 'Presentata' && !(batch.advancedAmount > 0) && !batch.bankAdvanceApplied
+  return batch.status === 'Presentata' || batch.status === 'Anticipata'
+}
+
+function splitRibaAdvanceByCustomer(data: ErpData, batch: RibaBatch, amount: number) {
+  const amounts = new Map<string, number>()
+  const add = (customerId: string | undefined, value: number) => {
+    const key = customerId ?? ''
+    amounts.set(key, (amounts.get(key) ?? 0) + Math.round(value * 100))
+  }
+  for (const row of batch.allocations) add(data.invoices.find(invoice => invoice.id === row.invoiceId)?.customerId, row.amount)
+  for (const row of batch.pendingVehicleLinks ?? []) add(data.vehicles.find(vehicle => vehicle.id === row.vehicleId)?.customerId, row.amount)
+  const total = Math.round(batch.total * 100)
+  const accounted = [...amounts.values()].reduce((sum, value) => sum + value, 0)
+  if (accounted > total) return { '': amount }
+  if (accounted < total) add('', (total - accounted) / 100)
+  let cumulative = 0, assigned = 0
+  const advanced = Math.round(amount * 100)
+  return Object.fromEntries([...amounts].map(([key, value]) => {
+    cumulative += value
+    const next = total > 0 ? Math.round(advanced * cumulative / total) : 0
+    const part = next - assigned
+    assigned = next
+    return [key, part / 100]
+  }))
 }
 
 export function createRibaBatch(
@@ -585,7 +608,7 @@ export function createRibaBatch(
   if (matchingBatches.length > 1) throw new Error('Più distinte hanno questo numero sul conto selezionato. Verifica le registrazioni.')
   const [existing] = matchingBatches
   if (existing && !canAppendRibaBatch(existing)) {
-    throw new Error('Il numero identifica una distinta già chiusa o anticipata su questo conto.')
+    throw new Error('Il numero identifica una distinta già chiusa su questo conto.')
   }
   if (existing && (existing.presentationDate !== input.presentationDate || existing.dueDate !== input.dueDate
     || (existing.collectionDate || existing.dueDate) !== (input.collectionDate || input.dueDate))) {
@@ -645,7 +668,9 @@ export function createRibaBatch(
       !== Boolean(input.vehicleLinks?.some(link => link.invoiceId === allocation.invoiceId)))) {
     throw new Error('Questa fattura è già nella distinta con un riepilogo diverso: aggiungi il residuo dalla stessa modalità.')
   }
-  const merged: RibaBatch = existing ? {...existing, allocations: mergedAllocations, vehicleLinks: [...(existing.vehicleLinks ?? []), ...(input.vehicleLinks ?? [])], pendingVehicleLinks: [...(existing.pendingVehicleLinks ?? []), ...pendingVehicleLinks], total: roundMoney(existing.total + total), updatedAt: timestamp} : batch
+  const merged: RibaBatch = existing ? {...existing, allocations: mergedAllocations, vehicleLinks: [...(existing.vehicleLinks ?? []), ...(input.vehicleLinks ?? [])], pendingVehicleLinks: [...(existing.pendingVehicleLinks ?? []), ...pendingVehicleLinks], total: roundMoney(existing.total + total), updatedAt: timestamp,
+    advancedByCustomer: existing.status === 'Anticipata' ? existing.advancedByCustomer ?? splitRibaAdvanceByCustomer(data, existing, existing.advancedAmount) : existing.advancedByCustomer,
+  } : batch
   const allocatedByInvoice = new Map(allocations.map((item) => [item.invoiceId, item.amount]))
   return {
     ...data,
@@ -654,7 +679,8 @@ export function createRibaBatch(
       const allocated = allocatedByInvoice.get(invoice.id)
       if (!allocated) return invoice
       const nextAllocated = roundMoney(invoice.ribaAllocatedAmount + allocated)
-      return { ...invoice, ribaAllocatedAmount: nextAllocated, status: nextAllocated >= invoice.total - invoice.collectedAmount ? 'Inserita in R.I.B.A.' : 'Parzialmente inserita in R.I.B.A.', updatedAt: timestamp }
+      return { ...invoice, ribaAllocatedAmount: nextAllocated, status: invoice.status === 'Anticipata'
+        ? 'Anticipata' : nextAllocated >= invoice.total - invoice.collectedAmount ? 'Inserita in R.I.B.A.' : 'Parzialmente inserita in R.I.B.A.', updatedAt: timestamp }
     }),
     financialEvents: [event({ type: 'R.I.B.A. presentata', date: input.presentationDate, amount: total, ribaBatchId: merged.id, bankAccountId: bank.id, note: `Distinta ${batch.number}${existing ? ' · aggiunta vetture' : ''}` }), ...data.financialEvents],
   }
@@ -705,7 +731,8 @@ export function registerRibaAdvance(data: ErpData, batchId: string, amount: numb
   return {
     ...data,
     bankAccounts:data.bankAccounts.map(item=>item.id===batch.bankAccountId?{...item,currentBalance:roundMoney(item.currentBalance+advancedAmount-fees-interest)}:item),
-    ribaBatches: data.ribaBatches.map((item) => item.id === batchId ? { ...item, bankAdvanceApplied:true, advancedAmount, advanceDate: date, fees: roundMoney(fees), interest: roundMoney(interest), status: 'Anticipata', updatedAt: timestamp } : item),
+    ribaBatches: data.ribaBatches.map((item) => item.id === batchId ? { ...item, bankAdvanceApplied:true, advancedAmount,
+      advancedByCustomer: splitRibaAdvanceByCustomer(data, batch, advancedAmount), advanceDate: date, fees: roundMoney(fees), interest: roundMoney(interest), status: 'Anticipata', updatedAt: timestamp } : item),
     invoices: data.invoices.map((invoice) => batch.allocations.some((allocation) => allocation.invoiceId === invoice.id) && invoice.status !== 'Incassata' ? { ...invoice, status: 'Anticipata', updatedAt: timestamp } : invoice),
     financialEvents: [event({ type: 'Anticipo bancario', date, amount: advancedAmount, ribaBatchId: batch.id, bankAccountId: batch.bankAccountId, note: `Anticipo distinta ${batch.number}; costi € ${roundMoney(fees + interest).toLocaleString('it-IT')}` }), ...data.financialEvents],
   }

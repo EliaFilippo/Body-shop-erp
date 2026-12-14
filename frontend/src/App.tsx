@@ -692,6 +692,7 @@ function App() {
   const skipNextHeavySyncRef = useRef(false)
   const acceptanceAutosaveTimerRef = useRef<number | null>(null)
   const acceptanceAutosaveMountedRef = useRef(false)
+  const financialBaseRef = useRef<ErpData | undefined>(undefined)
   const cloudRevisionRef = useRef<number | null>(null)
   const cloudReadyRef = useRef(false)
   const nightlyModeRef=useRef(false)
@@ -989,6 +990,8 @@ function App() {
     if (!databaseLoaded || !databaseReady) return
     if (cloudConfig && !cloudReady) return
     const persistenceAction = nextPersistenceActionRef.current
+    const financialBase = financialBaseRef.current
+    financialBaseRef.current = data
     nextPersistenceActionRef.current = 'save-and-sync'
     if (persistenceAction === 'skip' || (persistenceAction === 'sync-only' && !cloudConfig)) return
     const allowCountReduction = allowCountReductionRef.current
@@ -1003,7 +1006,7 @@ function App() {
     // I salvataggi espliciti sono già verificati nel database locale, ma vanno
     // comunque inviati al cloud. I caricamenti da cloud/altre schede sono esclusi.
     const pendingToken = cloudConfig && cloudSession && cloudMembership && cloudReadyRef.current ? markPendingCloudSave(cloudMembership.companyId) : undefined
-    const localSave = persistenceAction === 'sync-only' ? Promise.resolve() : saveDatabase(data, { allowCountReduction })
+    const localSave = persistenceAction === 'sync-only' ? Promise.resolve() : saveDatabase(data, { allowCountReduction, financialBase })
     void localSave
       .then(async () => {
         if (cloudConfig && cloudSession && cloudMembership && cloudReadyRef.current && cloudRevisionRef.current !== null) {

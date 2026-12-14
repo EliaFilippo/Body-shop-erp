@@ -1672,7 +1672,8 @@ function RibaCreateModal({ invoice, banks, ribaBatches, residual, onClose, onSav
       <label>Data presentazione<input type="date" value={existing?.presentationDate ?? presentationDate} readOnly={!!existing} onChange={(event) => setPresentationDate(event.target.value)} required /></label>
       <label>Data scadenza<input type="date" value={existing?.dueDate ?? dueDate} readOnly={!!existing} onChange={(event) => setDueDate(event.target.value)} required /></label>
       <label>Importo da presentare<MoneyInput minValue={0.01} maxValue={residual} value={amount} onValueChange={(value) => setAmount(value ?? 0)} required /></label>
-      {blocked && <p role="alert">La distinta è chiusa, anticipata o ha un numero ambiguo su questo conto.</p>}
+      {blocked && <p role="alert">La distinta è chiusa o ha un numero ambiguo su questo conto.</p>}
+      {existing?.status === 'Anticipata' && <p>Il nuovo importo va a maturazione. L’anticipo già registrato resta quello attuale.</p>}
       {error && <p role="alert">{error}</p>}
       <small>Residuo disponibile: {money(residual)}</small>
       <div className="form-actions"><button type="button" onClick={onClose}>Annulla</button><button className="primary" type="submit" disabled={blocked}>{existing ? 'Aggiungi alla distinta' : 'Crea distinta'}</button></div>

@@ -755,6 +755,8 @@ export interface RibaAllocation {
 }
 
 export interface RibaBatch {
+  /** Amount already advanced by customer, frozen before adding new allocations. */
+  advancedByCustomer?: Record<string, number>
   invoiceReferences?: Array<{vehicleId:string;number:string}>
   collectionDate?: string
   vehicleLinks?: Array<{vehicleId:string;invoiceId:string;plate:string;amount:number}>

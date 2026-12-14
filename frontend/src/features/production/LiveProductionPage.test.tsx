@@ -120,6 +120,7 @@ it('allows the owner to clear the operator binding and displays the saved result
     return { companyId: 'c1', role: 'owner', operatorName: null, serverNow: new Date().toISOString(), jobs: [], members: [{ userId: 'u1', name: 'Filippo Elia', operatorId: bound ? 's' : null }], staff: [] }
   })
   render(<LiveProductionPage />)
+  fireEvent.click(await screen.findByText('Configurazione tablet e budget · Titolare'))
   const select = await screen.findByLabelText('Operatore per Filippo Elia')
   expect(select).toHaveValue('s')
   fireEvent.change(select, { target: { value: '' } })

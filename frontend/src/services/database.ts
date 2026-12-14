@@ -23,6 +23,7 @@ export interface SaveDatabaseOptions {
   mergeOnConflict?: boolean
   expectedLocalRevision?: number
   checkpointReason?: string
+  financialBase?: ErpData
   protectCloudRestore?: boolean
 }
 
@@ -183,40 +184,71 @@ async function withCrossTabSaveLock<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
-function mergeById<T extends { id: string }>(latest: T[], incoming: T[]): T[] {
+function mergeById<T extends { id: string }>(latest: T[], incoming: T[], base?: T[]): T[] {
   const byId = new Map<string, T>()
+  const originals = new Map(base?.map(item => [item.id, item]))
   latest.forEach((item) => byId.set(item.id, item))
-  incoming.forEach((item) => byId.set(item.id, item))
+  incoming.forEach((item) => {
+    if (!byId.has(item.id) || !sameSnapshotValue(item, originals.get(item.id))) byId.set(item.id, item)
+  })
   return [...byId.values()]
 }
 
-function mergeForStaleSave(latest: ErpData, incoming: ErpData): ErpData {
+const financialFields = ['invoices', 'ribaBatches', 'financialEvents', 'bankAccounts', 'payables', 'documentCounters'] as const
+function sameSnapshotValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => sameSnapshotValue(value, b[i]))
+  }
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>
+  const leftKeys = Object.keys(left).filter(key => left[key] !== undefined)
+  const rightKeys = Object.keys(right).filter(key => right[key] !== undefined)
+  return leftKeys.length === rightKeys.length && leftKeys.every(key => sameSnapshotValue(left[key], right[key]))
+}
+const sameFinancialLedger = (a: ErpData, b: ErpData) =>
+  financialFields.every(key => sameSnapshotValue(a[key], b[key]))
+const sameBilling = (a: ErpData['vehicles'][number], b: ErpData['vehicles'][number]) =>
+  (a.invoiceId ?? '') === (b.invoiceId ?? '') && a.billingStatus === b.billingStatus
+
+function mergeForStaleSave(latest: ErpData, incoming: ErpData, base?: ErpData): ErpData {
   // Financial documents, vehicle links and bank allocations form one ledger.
   // A stale snapshot has no common base from which to reconcile these records;
   // merging by id or accepting incoming arrays can silently lose a billed car.
-  if (JSON.stringify(latest.invoices ?? []) !== JSON.stringify(incoming.invoices ?? []) ||
-      JSON.stringify(latest.ribaBatches ?? []) !== JSON.stringify(incoming.ribaBatches ?? []) ||
-      JSON.stringify(latest.financialEvents ?? []) !== JSON.stringify(incoming.financialEvents ?? [])) {
+  const incomingUnchanged = !!base && sameFinancialLedger(incoming, base)
+  const latestUnchanged = !!base && sameFinancialLedger(latest, base)
+  if (!sameFinancialLedger(latest, incoming) && !incomingUnchanged && !latestUnchanged) {
     throw new Error('Salvataggio sospeso: fatture o movimenti finanziari modificati in un’altra scheda. Ricarica l’archivio e verifica i documenti prima di riprovare.')
   }
   const latestVehicles = new Map(latest.vehicles.map(vehicle => [vehicle.id, vehicle]))
-  for (const vehicle of incoming.vehicles) {
+  const baseVehicles = new Map(base?.vehicles.map(vehicle => [vehicle.id, vehicle]))
+  const vehicles = incoming.vehicles.map(vehicle => {
     const saved = latestVehicles.get(vehicle.id)
-    if (saved && ((saved.invoiceId ?? '') !== (vehicle.invoiceId ?? '') ||
-      (saved.billingStatus === 'Fatturata') !== (vehicle.billingStatus === 'Fatturata'))) {
-      throw new Error('Salvataggio sospeso: collegamento fattura modificato in un’altra scheda. Ricarica l’archivio prima di riprovare.')
-    }
+    const original = baseVehicles.get(vehicle.id)
+    if (saved && original && sameSnapshotValue(vehicle, original)) return saved
     if (saved && (saved.appointmentConfirmed || vehicle.appointmentConfirmed) && (
       Boolean(saved.appointmentConfirmed) !== Boolean(vehicle.appointmentConfirmed) ||
       saved.scheduledStartDate !== vehicle.scheduledStartDate || saved.requestedDeliveryDate !== vehicle.requestedDeliveryDate
     )) throw new Error('Salvataggio sospeso: appuntamento modificato in un’altra scheda. Ricarica l’archivio prima di confermare o sbloccare le date.')
-  }
+    if (!saved || sameBilling(saved, vehicle)) return vehicle
+    if (original && sameBilling(vehicle, original) && incomingUnchanged) {
+      return { ...vehicle, invoiceId: saved.invoiceId, billingStatus: saved.billingStatus }
+    }
+    if (original && sameBilling(saved, original) && latestUnchanged) return vehicle
+    throw new Error('Salvataggio sospeso: collegamento fattura modificato in un’altra scheda. Ricarica l’archivio prima di riprovare.')
+  })
+  const financial = incomingUnchanged ? Object.fromEntries(financialFields.map(key => [key, latest[key]])) : {}
+  const unchanged = base ? Object.fromEntries((Object.keys(latest) as Array<keyof ErpData>)
+    .filter(key => sameSnapshotValue(incoming[key], base[key]))
+    .map(key => [key, latest[key]])) : {}
   return {
     ...incoming,
-    customers: mergeById(latest.customers, incoming.customers),
-    vehicles: mergeById(latest.vehicles, incoming.vehicles),
-    estimates: mergeById(latest.estimates ?? [], incoming.estimates ?? []),
-    jobs: mergeById(latest.jobs ?? [], incoming.jobs ?? []),
+    ...unchanged,
+    ...financial,
+    customers: mergeById(latest.customers, incoming.customers, base?.customers),
+    vehicles: mergeById(latest.vehicles, vehicles),
+    estimates: mergeById(latest.estimates ?? [], incoming.estimates ?? [], base?.estimates),
+    jobs: mergeById(latest.jobs ?? [], incoming.jobs ?? [], base?.jobs),
   }
 }
 
@@ -1160,7 +1192,7 @@ async function persistDatabase(data: ErpData, options: SaveDatabaseOptions, sour
       if (options.mergeOnConflict === false) {
         throw new Error('Salvataggio sospeso: i dati sono stati aggiornati in un’altra scheda. Ricarica l’archivio prima di salvare di nuovo.')
       }
-      candidate = mergeForStaleSave(latest, candidate)
+      candidate = mergeForStaleSave(latest, candidate, options.financialBase)
       assertUniqueNormalizedPlates(candidate, 'merge da stato obsoleto')
     }
 

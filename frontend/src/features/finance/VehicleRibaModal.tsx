@@ -20,7 +20,7 @@ export function VehicleRibaModal({data,vehicleId,customerId,batchId,allowedVehic
  const existing = matches.length === 1 && canAppendRibaBatch(matches[0]) ? matches[0] : undefined
  const blocked = matches.length > 0 && !existing
  const batchMessage = matches.length > 1 ? 'Ci sono più distinte con questo numero sul conto selezionato.'
-  : 'La distinta con questo numero è già chiusa o anticipata.'
+  : 'La distinta con questo numero è già chiusa.'
  const [presentation,setPresentation]=useState(today()),[due,setDue]=useState(suggestedDue),[collection,setCollection]=useState('')
  const [mode,setMode]=useState<'maturity'|'advance'>('maturity')
  const [advanceDate,setAdvanceDate]=useState(today()),[advanceAmount,setAdvanceAmount]=useState<number|null>(null)
@@ -58,7 +58,7 @@ export function VehicleRibaModal({data,vehicleId,customerId,batchId,allowedVehic
   {suggestedDue && <p>La scadenza proposta viene dalla fattura. Verifica la data della distinta bancaria.</p>}
   <div className="form-grid">
    <p>Per aggiungere vetture a una distinta aperta, inserisci lo stesso numero e seleziona la stessa banca.</p>
-   {existing && <p role="status">Distinta {existing.number} · già registrati {money(existing.total)}. Le date della distinta si applicano anche alle vetture aggiunte.</p>}
+   {existing && <p role="status">Distinta {existing.number} · già registrati {money(existing.total)}. Le date della distinta si applicano anche alle vetture aggiunte. {existing.status === 'Anticipata' && 'I nuovi importi vanno a maturazione. L’anticipo già registrato resta quello attuale.'}</p>}
    {blocked && <p role="alert">{batchMessage}</p>}<label>Numero distinta<input required value={number} onChange={e=>setNumber(e.target.value)}/></label>
    <label>Banca RIBA<select required value={bank} onChange={e=>setBank(e.target.value)}><option value="">Scegli banca</option>{data.bankAccounts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
    {addingBank ? <fieldset style={{ gridColumn: '1 / -1' }}>
