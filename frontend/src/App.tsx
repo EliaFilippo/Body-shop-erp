@@ -10,6 +10,7 @@ import type { ComponentProps } from 'react'
 import { DeliveryMarginSummary } from './features/workflow/DeliveryMarginSummary'
 import { ConeCustomerSummary } from './features/cones/ConeCustomerSummary'
 import { VehicleHistory } from './features/vehicles/VehicleHistory'
+import { VehicleBillingFilters, type VehicleBillingFilter } from './features/vehicles/VehicleBillingFilters'
 import { indexVehicleJobs, isArchivedVehicle } from './services/vehicleArchive'
 import { VehicleDeleteDialog } from './features/vehicles/VehicleDeleteDialog'
 import { createInvoice, payableDueAlerts, vehicleInvoiceTaxableAmount, vehicleReadyForInvoice } from './services/finance'
@@ -73,7 +74,7 @@ import { syncOperationalStateFromJobs } from './services/workflow'
 import { DOCUMENT_IDENTITY_OCR_GENERIC_ERROR, readIdentityDocument } from './services/documentIdentityOcr'
 import { VEHICLE_BOOKLET_OCR_GENERIC_ERROR, readVehicleBooklet } from './services/vehicleBookletOcr'
 import { saveVehicleWithPersistenceCheck } from './services/vehiclePersistence.ts'
-import { isVehicleDeliveredStatus, isVehicleWaitingForParts, listSelectableVehicleStatuses, resolveVehicleStatusId, resolveVehicleStatusLabel } from './services/vehicleStatuses'
+import { isVehicleDeliveredStatus, isVehicleStatusSemantic, isVehicleWaitingForParts, listSelectableVehicleStatuses, resolveVehicleStatusId, resolveVehicleStatusLabel } from './services/vehicleStatuses'
 import { DEFAULT_WEEKLY_WORK_SCHEDULE, intervalsToText, normalizeWeeklyWorkSchedule } from './services/workCalendar'
 import { ORIGIN_BLOCK_MESSAGE, isFileOrigin, tryRedirectFromFileOrigin } from './services/originGuard'
 import { backupFilename, parseBackup, serializeBackup } from './services/backup'
@@ -1523,6 +1524,7 @@ function App() {
         {(view === 'estimates-jobs' || view === 'cones') && <WorkflowPage key={view}
           renderSummary={view === 'cones' ? renderEstimateActions => <Cones data={displayData} customerById={customerById}
             query={query}
+            billingActions={vehicleBillingActions}
             onAdd={() => { setQuery(''); setModal({ type: 'vehicle' }) }}
             renderStatus={renderVehicleStatus}
             renderActions={(vehicle, estimate, job) => <><VehicleScheduleDates data={displayData} vehicle={vehicle} saving={saveState !== 'synced' && saveState !== 'local'} onSave={(start, delivery, action) => {
@@ -2261,17 +2263,36 @@ function VehicleCostModal({ vehicle, data, onClose, onSave, onUpdatePrice }: { v
     }}>Modifica costo</button>}</div>)}</div> : <div className="empty"><div>◌</div><p>Nessun costo registrato per questa commessa.</p></div>}</div></Modal>
 }
 
-function Cones({ data, customerById, onMove, onAdd, query, renderActions, renderStatus }: {
+function Cones({ data, customerById, onMove, onAdd, query, billingActions, renderActions, renderStatus }: {
   data: ErpData
   customerById: (id: string) => Customer | undefined
   onMove: (id: string, cone: number | null) => void
   query: string
+  billingActions: ReturnType<typeof getVehicleBillingActions> | null
   onAdd: () => void
   renderActions: NonNullable<ComponentProps<typeof ConeCustomerSummary>['renderActions']>
   renderStatus: NonNullable<ComponentProps<typeof ConeCustomerSummary>['renderStatus']>
 }) {
   const [selected, setSelected] = useState<number | null>(null)
   const [filter, setFilter] = useState<'Tutti' | 'Liberi' | 'Occupati'>('Tutti')
+  const [billingFilter, setBillingFilter] = useState<VehicleBillingFilter>('all')
+  const { unbilled, pendingRiba } = useMemo(() => {
+    const unbilled = new Set<string>()
+    const pendingRiba = new Set<string>()
+    if (!billingActions) return { unbilled, pendingRiba }
+    const settings = data.plannerSettings
+    const jobsFor = indexVehicleJobs(data.jobs ?? [])
+    for (const vehicle of data.vehicles) {
+      const inWork = isVehicleStatusSemantic(settings, vehicle.status, 'in-work')
+        || isVehicleStatusSemantic(settings, vehicle.status, 'phase')
+      if (!inWork || isArchivedVehicle(settings, vehicle, jobsFor(vehicle))) continue
+      const { ready, invoiced, ribaPending } = billingActions(vehicle)
+      if (ready && !invoiced) unbilled.add(vehicle.id)
+      if (ribaPending) pendingRiba.add(vehicle.id)
+    }
+    return { unbilled, pendingRiba }
+  }, [billingActions, data.vehicles, data.jobs, data.plannerSettings])
+  const billingVehicleIds = billingFilter === 'riba' ? pendingRiba : billingFilter === 'unbilled' ? unbilled : undefined
   const occupied = data.vehicles.filter(vehicle => vehicle.coneNumber !== null && !isVehicleDeliveredStatus(data.plannerSettings, vehicle.status))
   const waitingVehicles = data.vehicles
     .filter((item) => isVehicleWaitingForCone(item))
@@ -2279,23 +2300,29 @@ function Cones({ data, customerById, onMove, onAdd, query, renderActions, render
   const cones = useMemo(() => Array.from({ length: TOTAL_CONES }, (_, i) => i + 1).filter((number) => filter === 'Tutti' || (filter === 'Occupati') === occupied.some((vehicle) => vehicle.coneNumber === number)), [filter, occupied])
   const vehicle = occupied.find((item) => item.coneNumber === selected)
   return <>
-    <section className="cone-summary"><div><span>Coni occupati</span><strong>{occupied.length}</strong></div><div><span>Coni liberi</span><strong>{TOTAL_CONES - occupied.length}</strong></div><div className="occupancy"><span>Occupazione piazzale</span><strong>{Math.round(occupied.length / TOTAL_CONES * 100)}%</strong><i><b style={{ width: `${occupied.length / TOTAL_CONES * 100}%` }} /></i></div></section>
-    <section className="panel"><div className="panel-head"><div><span className="eyebrow">MAPPA PIAZZALE</span><h3>Coni da 1 a 30</h3></div><div className="segmented">{(['Tutti', 'Liberi', 'Occupati'] as const).map((item) => <button className={filter === item ? 'active' : ''} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div></div>
-      <div className="cone-grid">{cones.map((number) => {
-        const assigned = occupied.find((item) => item.coneNumber === number)
-        const waitingParts = assigned && isVehicleWaitingForParts(data.plannerSettings, assigned)
-        return <button onClick={() => setSelected(number)} className={`cone-card${assigned ? ' busy' : ''}${waitingParts ? ' waiting-parts' : ''}`} key={number}>
-          <span>CONO</span><strong>{number}</strong>
-          {assigned ? <>
-            <b className="plate">{assigned.plate}</b>
-            <small>{assigned.make} {assigned.model}</small>
-            {waitingParts && <small className="cone-parts-label">In attesa ricambi</small>}
-          </> : <b className="available">LIBERO</b>}
-        </button>
-      })}</div>
+    <section className="panel" aria-label="Fatture e Ri.Ba. delle vetture in lavorazione">
+      <VehicleBillingFilters filter={billingFilter} unbilledCount={unbilled.size} ribaCount={pendingRiba.size} onChange={setBillingFilter} />
     </section>
-    <ConeCustomerSummary data={data} query={query} onAdd={onAdd} renderActions={renderActions} renderStatus={renderStatus} />
-    <section className="panel history"><div className="panel-head"><div><span className="eyebrow">REGISTRO NON MODIFICABILE</span><h3>Storico assegnazioni</h3></div></div><div className="table-wrap"><table><thead><tr><th>Data e ora</th><th>Evento</th><th>Cono</th><th>Vettura</th><th>Nota</th></tr></thead><tbody>{data.coneHistory.map((item) => { const itemVehicle = data.vehicles.find((entry) => entry.id === item.vehicleId); return <tr key={item.id}><td>{formatDate(item.timestamp)}</td><td><span className="tag">{item.action}</span></td><td><b className="cone-badge">{item.coneNumber}</b></td><td><strong className="plate">{item.vehiclePlate}</strong><small>{itemVehicle ? customerById(itemVehicle.customerId)?.name : 'Vettura rimossa'}</small></td><td>{item.note}</td></tr> })}</tbody></table></div>{!data.coneHistory.length && <Empty text="Nessuna assegnazione registrata." />}</section>
+    {!billingVehicleIds && <>
+      <section className="cone-summary"><div><span>Coni occupati</span><strong>{occupied.length}</strong></div><div><span>Coni liberi</span><strong>{TOTAL_CONES - occupied.length}</strong></div><div className="occupancy"><span>Occupazione piazzale</span><strong>{Math.round(occupied.length / TOTAL_CONES * 100)}%</strong><i><b style={{ width: `${occupied.length / TOTAL_CONES * 100}%` }} /></i></div></section>
+      <section className="panel"><div className="panel-head"><div><span className="eyebrow">MAPPA PIAZZALE</span><h3>Coni da 1 a 30</h3></div><div className="segmented">{(['Tutti', 'Liberi', 'Occupati'] as const).map((item) => <button className={filter === item ? 'active' : ''} onClick={() => setFilter(item)} key={item}>{item}</button>)}</div></div>
+        <div className="cone-grid">{cones.map((number) => {
+          const assigned = occupied.find((item) => item.coneNumber === number)
+          const waitingParts = assigned && isVehicleWaitingForParts(data.plannerSettings, assigned)
+          return <button onClick={() => setSelected(number)} className={`cone-card${assigned ? ' busy' : ''}${waitingParts ? ' waiting-parts' : ''}`} key={number}>
+            <span>CONO</span><strong>{number}</strong>
+            {assigned ? <>
+              <b className="plate">{assigned.plate}</b>
+              <small>{assigned.make} {assigned.model}</small>
+              {waitingParts && <small className="cone-parts-label">In attesa ricambi</small>}
+            </> : <b className="available">LIBERO</b>}
+          </button>
+        })}</div>
+      </section>
+    </>}
+    <ConeCustomerSummary data={data} query={billingVehicleIds ? '' : query} billingVehicleIds={billingVehicleIds}
+      onAdd={billingVehicleIds ? undefined : onAdd} renderActions={renderActions} renderStatus={renderStatus} />
+    {!billingVehicleIds && <section className="panel history"><div className="panel-head"><div><span className="eyebrow">REGISTRO NON MODIFICABILE</span><h3>Storico assegnazioni</h3></div></div><div className="table-wrap"><table><thead><tr><th>Data e ora</th><th>Evento</th><th>Cono</th><th>Vettura</th><th>Nota</th></tr></thead><tbody>{data.coneHistory.map((item) => { const itemVehicle = data.vehicles.find((entry) => entry.id === item.vehicleId); return <tr key={item.id}><td>{formatDate(item.timestamp)}</td><td><span className="tag">{item.action}</span></td><td><b className="cone-badge">{item.coneNumber}</b></td><td><strong className="plate">{item.vehiclePlate}</strong><small>{itemVehicle ? customerById(itemVehicle.customerId)?.name : 'Vettura rimossa'}</small></td><td>{item.note}</td></tr> })}</tbody></table></div>{!data.coneHistory.length && <Empty text="Nessuna assegnazione registrata." />}</section>}
     {selected !== null && <Modal title={`Cono ${selected}`} onClose={() => setSelected(null)}>{vehicle ? <div className="cone-detail"><div className="detail-plate">{vehicle.plate}</div><dl><div><dt>Vettura</dt><dd>{vehicle.make} {vehicle.model}</dd></div><div><dt>Cliente</dt><dd>{customerById(vehicle.customerId)?.name}</dd></div><div><dt>Stato</dt><dd>{vehicle.status}</dd></div></dl><label>Sposta manualmente su un cono libero<select defaultValue="" onChange={(event) => { onMove(vehicle.id, Number(event.target.value)); setSelected(null) }}><option value="" disabled>Seleziona nuovo cono</option>{Array.from({ length: TOTAL_CONES }, (_, i) => i + 1).filter((cone) => !occupied.some((entry) => entry.coneNumber === cone)).map((cone) => <option value={cone} key={cone}>Cono {cone}</option>)}</select></label><button type="button" className="secondary" onClick={() => { onMove(vehicle.id, null); setSelected(null) }}>Libera cono manualmente</button></div> : <div className="cone-detail"><div className="detail-plate">Cono libero</div><p>Assegna manualmente questo cono a una vettura in attesa.</p>{waitingVehicles.length ? <label>Vettura in attesa cono<select defaultValue="" onChange={(event) => { const selectedVehicle = event.target.value; if (!selectedVehicle) return; onMove(selectedVehicle, selected); setSelected(null) }}><option value="" disabled>Seleziona vettura</option>{waitingVehicles.map((item) => <option value={item.id} key={item.id}>{item.plate} · {customerById(item.customerId)?.name || 'Cliente'}</option>)}</select></label> : <div className="empty modal-empty"><b>Nessun cono disponibile</b><p>Non ci sono vetture in coda In attesa cono.</p></div>}</div>}</Modal>}
   </>
 }

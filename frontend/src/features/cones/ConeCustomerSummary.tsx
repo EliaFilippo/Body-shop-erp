@@ -10,9 +10,10 @@ const isClosed = (job: RepairJob) => job.status === 'Consegnata' || job.status =
 const isInactiveEstimate = (estimate: EstimateDocument) => estimate.status === 'Rifiutato' || estimate.status === 'Scaduto'
 const money = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' })
 
-export function ConeCustomerSummary({ data, query = '', onAdd, renderActions, renderStatus }: {
+export function ConeCustomerSummary({ data, query = '', billingVehicleIds, onAdd, renderActions, renderStatus }: {
   data: ErpData
   query?: string
+  billingVehicleIds?: ReadonlySet<string>
   onAdd?: () => void
   renderActions?: (vehicle: Vehicle, estimate?: EstimateDocument, job?: RepairJob) => ReactNode
   renderStatus?: (vehicle: Vehicle) => ReactNode
@@ -26,6 +27,7 @@ export function ConeCustomerSummary({ data, query = '', onAdd, renderActions, re
   const jobsFor = indexVehicleJobs(data.jobs ?? [])
   const groups = new Map<string, Array<{ vehicle: Vehicle; job?: RepairJob }>>()
   for (const vehicle of data.vehicles) {
+    if (billingVehicleIds && !billingVehicleIds.has(vehicle.id)) continue
     const jobs = jobsFor(vehicle)
     if (isArchivedVehicle(settings, vehicle, jobs)) continue
     const job = jobs.find(item => !isClosed(item)) ?? jobs[0]
@@ -33,7 +35,7 @@ export function ConeCustomerSummary({ data, query = '', onAdd, renderActions, re
       && !`${customers.get(vehicle.customerId) ?? ''} ${vehicle.make} ${vehicle.model}`.toLocaleLowerCase('it').includes(search)) continue
     const delivered = isVehicleStatusSemantic(settings, vehicle.status, 'delivered') || job?.status === 'Consegnata'
     const cancelled = isVehicleStatusSemantic(settings, vehicle.status, 'cancelled') || job?.status === 'Annullata'
-    if (scope === 'shop' && (delivered || cancelled || (!search && vehicle.coneNumber == null && !job && !vehicle.entryDate && !accepted.has(vehicle.id)))) continue
+    if (!billingVehicleIds && scope === 'shop' && (delivered || cancelled || (!search && vehicle.coneNumber == null && !job && !vehicle.entryDate && !accepted.has(vehicle.id)))) continue
     const group = groups.get(vehicle.customerId) ?? []
     group.push({ vehicle, job })
     groups.set(vehicle.customerId, group)
@@ -59,9 +61,9 @@ export function ConeCustomerSummary({ data, query = '', onAdd, renderActions, re
         {onAdd && <button type="button" className="primary" disabled={!data.customers.length}
           title={!data.customers.length ? 'Crea prima un cliente' : undefined}
           onClick={() => { setScope('all'); onAdd() }}>Nuova vettura</button>}
-        <select aria-label="Vetture da mostrare" value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
+        {!billingVehicleIds && <select aria-label="Vetture da mostrare" value={scope} onChange={event => setScope(event.target.value as typeof scope)}>
           <option value="shop">In carrozzeria</option><option value="all">Tutte le vetture non consegnate</option>
-        </select>
+        </select>}
         <small>{rows.length} clienti · {[...groups.values()].reduce((count, group) => count + group.length, 0)} vetture</small>
       </div>
     </div>
