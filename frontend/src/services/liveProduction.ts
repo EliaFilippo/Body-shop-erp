@@ -133,12 +133,21 @@ export function interpolateHours(report: HoursReport, elapsedSeconds: number) {
 export interface PhaseCheckUpdate { jobId: string; phaseId: string; checkedBy: string; checkedAt: string; workedSeconds: number }
 /** Import canonical signatures without letting an old office snapshot erase them. */
 export function applyLivePhaseChecks(data: ErpData, checks: PhaseCheckUpdate[]): ErpData {
+  if (!checks.length) return data
+  const checksByJob = new Map<string, Map<string, PhaseCheckUpdate>>()
+  for (const check of checks) {
+    const phases = checksByJob.get(check.jobId) ?? new Map<string, PhaseCheckUpdate>()
+    if (!phases.has(check.phaseId)) phases.set(check.phaseId, check)
+    checksByJob.set(check.jobId, phases)
+  }
   let changed = false
   const jobs = (data.jobs ?? []).map(job => {
+    const jobChecks = checksByJob.get(job.id)
+    if (!jobChecks) return job
     let jobChanged = false
     const history = [...job.history]
     const phases = job.phases.map(phase => {
-      const check = checks.find(c => c.jobId === job.id && c.phaseId === phase.id)
+      const check = jobChecks.get(phase.id)
       if (!check || !check.checkedBy || !Number.isFinite(Date.parse(check.checkedAt))) return phase
       if (phase.status === 'Completata' && phase.completedByName === check.checkedBy && phase.completedAt === check.checkedAt && phase.tabletWorkedSeconds === check.workedSeconds) return phase
       changed = true; jobChanged = true

@@ -847,25 +847,29 @@ function App() {
       if (inFlight || document.hidden) return
       inFlight = true
       try {
-        const checks = await productionRpc<PhaseCheckUpdate[]>('production_phase_updates', { p_company_id: cloudMembership.companyId }, cloudSession, cloudConfig)
-        if (!cancelled && checks.length) setData(current => applyLivePhaseChecks(current, checks))
-        try {
-          const companyId = cloudMembership.companyId
-          const actual = await productionRpc<ProductionPlanningState>('production_planning_state', { p_company_id: companyId }, cloudSession, cloudConfig)
-          if (!cancelled) {
-            setData(current => Date.parse(actual.serverNow) < Date.parse(current.productionPlanningSampleAt ?? '')
-              ? current : applyLivePhaseChecks(applyProductionPlanningState(current, actual), actual.checks ?? checks))
-            const rows = actual.vehicleWork
-            if (Array.isArray(rows)) setRecordedVehicleWork(current =>
-              current?.companyId === companyId && JSON.stringify(current.rows) === JSON.stringify(rows)
-                ? current : { companyId, rows })
-          }
-        } catch { /* Available after installing the operational replanning update. */ }
-        try {
-          const extensions=await productionRpc<OperatorDayExtension[]>('production_day_extensions',{p_company_id:cloudMembership.companyId},cloudSession,cloudConfig)
-          if(!cancelled)setData(current=>applyDayExtensions(current,extensions,todayKey(),new Date().toISOString()))
-        } catch { /* Older installations keep their normal calendar until the update is installed. */ }
-      } catch { /* Production can remain unconfigured while the office ERP stays usable. */ }
+        const companyId = cloudMembership.companyId
+        const args = { p_company_id: companyId }
+        const [actual, extensions] = await Promise.all([
+          productionRpc<ProductionPlanningState>('production_planning_state', args, cloudSession, cloudConfig).catch(() => undefined),
+          productionRpc<OperatorDayExtension[]>('production_day_extensions', args, cloudSession, cloudConfig).catch(() => undefined),
+        ])
+        const checks = actual?.checks ?? await productionRpc<PhaseCheckUpdate[]>('production_phase_updates', args, cloudSession, cloudConfig)
+          .catch(() => [])
+        if (cancelled) return
+        const day = todayKey()
+        const now = new Date().toISOString()
+        setData(current => {
+          const stale = actual && Date.parse(actual.serverNow) < Date.parse(current.productionPlanningSampleAt ?? '')
+          const planned = actual && !stale ? applyProductionPlanningState(current, actual) : current
+          const signed = stale ? planned : applyLivePhaseChecks(planned, checks)
+          return extensions ? applyDayExtensions(signed, extensions, day, now) : signed
+        })
+        const rows = actual?.vehicleWork
+        if (Array.isArray(rows)) setRecordedVehicleWork(current =>
+          current?.companyId === companyId && current.rows.length === rows.length
+            && current.rows.every((row, i) => row.date === rows[i].date && row.operatorId === rows[i].operatorId && row.seconds === rows[i].seconds)
+            ? current : { companyId, rows })
+      }
       finally { inFlight = false }
     }
     void readChecks()

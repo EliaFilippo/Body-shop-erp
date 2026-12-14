@@ -1182,7 +1182,7 @@ async function persistDatabase(data: ErpData, options: SaveDatabaseOptions, sour
       throw new Error('Sincronizzazione sospesa: i dati locali sono stati aggiornati in un’altra scheda. Le modifiche sono conservate. Riprova la sincronizzazione.')
     }
     if (latest && options.protectCloudRestore) assertCloudPreservesLocalRecords(latest, data)
-    let candidate = structuredClone(data)
+    let candidate = data
     const revisionAwareSnapshot = incomingRevision > 0
 
     assertUniqueNormalizedPlates(candidate, 'snapshot candidato')

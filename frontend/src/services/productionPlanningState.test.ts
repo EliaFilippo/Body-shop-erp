@@ -122,7 +122,8 @@ describe('stable office persistence after tablet polling',()=>{
   const entry={...state.entries[0],closedSeconds:seconds,runningSince:mode==='running'?state.entries[0].runningSince:null,lastEndedAt:state.serverNow}
   const checks=mode==='completed'?[{jobId:'j',phaseId:'p',checkedBy:'Mario',checkedAt:state.serverNow,workedSeconds:seconds}]:[]
   const read=(current:ErpData,offset:number)=>applyLivePhaseChecks(applyProductionPlanningState(applyLivePhaseChecks(current,checks),{
-   ...state,serverNow:new Date(Date.parse(state.serverNow)+offset).toISOString(),entries:[entry],phaseStates:[{jobId:'j',phase}],checks,
+   ...state,serverNow:new Date(Date.parse(state.serverNow)+offset).toISOString(),entries:[entry],
+   phaseStates:[{jobId:'j',phase:mode==='running' ? {...phase,actualMinutes:phase.actualMinutes+offset/60000} : phase}],checks,
   }),checks)
   data.jobs[0].phases[0].actualMinutes=999 // An old local wall-clock total must not win over canonical work.
   const stabilized=office(read(data,0))
