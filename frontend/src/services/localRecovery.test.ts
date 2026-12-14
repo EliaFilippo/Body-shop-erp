@@ -24,7 +24,7 @@ it('riconosce una revisione archiviata senza perdere le modifiche locali alle ve
   const entry: NonNullable<ErpData['operatorProgramHistory']>[number] = {
     id: 'planner-history', date: '2026-12-14', generatedAt: '2026-12-14T08:30:00Z',
     revision: 1, reason: 'Planner', previousPrograms: [],
-    programs: [{ date: '2026-12-14', operatorId: 'operator', operatorName: 'Operatore', revision: 1, tasks: [] }],
+    programs: [{ date: '2026-12-14', operatorId: 'operator', operatorName: 'Operatore', revision: 1, generatedAt: '2026-12-14T08:30:00Z', tasks: [] }],
   }
   local.operatorProgramHistory = [entry]
   remote.operatorProgramHistory = [{ ...entry, programs: [], archivedCounts: { operators: 1, tasks: 0 } }]
