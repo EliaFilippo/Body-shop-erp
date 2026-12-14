@@ -1169,7 +1169,7 @@ export async function createDatabaseCheckpoint(data: ErpData, reason = 'manual')
 
 let saveQueue: Promise<void> = Promise.resolve()
 
-async function persistDatabase(data: ErpData, options: SaveDatabaseOptions, sourceData?: ErpData): Promise<void> {
+async function persistDatabase(data: ErpData, options: SaveDatabaseOptions, sourceData?: ErpData): Promise<ErpData> {
   if (!isAllowedPersistenceOrigin()) {
     throw new Error(`Salvataggio bloccato: origin non consentito (${currentOriginLabel()}). Apri il gestionale da ${EXPECTED_APP_ORIGIN}`)
   }
@@ -1237,16 +1237,20 @@ async function persistDatabase(data: ErpData, options: SaveDatabaseOptions, sour
         )
       }
     }
+    return candidate
   })
 }
 
-export function saveDatabase(data: ErpData, options: SaveDatabaseOptions = {}): Promise<void> {
+export function saveDatabase(data: ErpData, options: SaveDatabaseOptions & { returnSnapshot: true }): Promise<ErpData>
+export function saveDatabase(data: ErpData, options?: SaveDatabaseOptions): Promise<void>
+export function saveDatabase(data: ErpData, options: SaveDatabaseOptions & { returnSnapshot?: boolean } = {}): Promise<ErpData | void> {
   const snapshot = structuredClone(data)
-  saveQueue = saveQueue.then(
+  const saved = saveQueue.then(
     () => persistDatabase(snapshot, options, data),
     () => persistDatabase(snapshot, options, data),
   )
-  return saveQueue
+  saveQueue = saved.then(() => undefined, () => undefined)
+  return options.returnSnapshot ? saved : saved.then(() => undefined)
 }
 
 export async function restoreCloudDatabase(payload: ErpData, expectedLocalRevision: number, options: { archiveLocalAndUseCloud?: boolean } = {}): Promise<ErpData> {

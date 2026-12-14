@@ -81,7 +81,7 @@ import { USER_ROLE_LABELS, createAppUser, getDefaultActiveUser, setUserActive, u
 import { bootstrapCloudCompany, getCloudAuthConfig, getRecoveryAccessToken, signInWithPassword, signOutCloud, updateCloudPassword, type CloudAuthConfig, type CloudAuthSession, type CloudCompanyMembership } from './services/cloudAuth'
 const LiveProductionPage = lazy(() => import('./features/production/LiveProductionPage').then(module => ({default:module.LiveProductionPage})))
 import { applyLivePhaseChecks, productionRpc, type PhaseCheckUpdate } from './services/liveProduction'
-import { canRetryCloudSave, clearPendingCloudSave, pendingCloudSaveToken, markPendingCloudSave, createCloudSnapshot, loadCloudSnapshot, updateCloudSnapshot } from './services/cloudSync'
+import { canRetryCloudSave, clearPendingCloudSave, pendingCloudSaveToken, markPendingCloudSave, createCloudSnapshot, loadCloudSnapshot, sameSnapshotValue, updateCloudSnapshot } from './services/cloudSync'
 import type { AcceptanceCase, AcceptanceIntakeData, CompanyClosureEntry, Customer, CustomerType, ErpData, EstimateLine, MinorDamagePreset, StandardWorkPriceListItem, UserRole, Vehicle, VehicleCostCategory, VehicleStatus, View, WeeklyWorkDaySchedule } from './types'
 
 import { nav, settingsNav, settingsCards, appViewTitle } from './services/appNavigation'
@@ -638,6 +638,10 @@ function cloudStartupMessage(problem: unknown, fallback: string) {
   return fallback
 }
 
+type DeliveryReceipt =
+  | { jobId: string; vehicleId?: string; deliveredAt: string }
+  | { jobId?: undefined; vehicleId: string; deliveredAt: string }
+
 function App() {
   const blockedByOrigin = isFileOrigin()
   const cloudConfig = useMemo(() => getCloudAuthConfig(), [])
@@ -685,7 +689,22 @@ function App() {
   const [error, setError] = useState('')
   const [menu, setMenu] = useState(false)
   const [notice, setNotice] = useState('')
-  const [deliverySummary, setDeliverySummary] = useState<{ jobId?: string; vehicleId?: string } | null>(null)
+  const [deliverySummary, setDeliverySummary] = useState<DeliveryReceipt | null>(null)
+  const [deliveryAwaitingSave, setDeliveryAwaitingSave] = useState(false)
+  const pendingDeliveryRef = useRef<DeliveryReceipt | null>(null)
+  const confirmDelivery = (snapshot: ErpData) => {
+    const delivery = pendingDeliveryRef.current
+    if (!delivery) return
+    const saved = delivery.jobId
+      ? snapshot.jobs?.some(job => job.id === delivery.jobId && job.status === 'Consegnata' && job.deliveredAt === delivery.deliveredAt)
+      : snapshot.vehicles.some(vehicle => vehicle.id === delivery.vehicleId && vehicle.deliveredAt === delivery.deliveredAt
+        && isVehicleDeliveredStatus(snapshot.plannerSettings, vehicle.status))
+    if (saved) {
+      pendingDeliveryRef.current = null
+      setDeliveryAwaitingSave(false)
+      setDeliverySummary(delivery)
+    }
+  }
   const [acceptanceAutosaveState, setAcceptanceAutosaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const allowCountReductionRef = useRef(false)
   const nextPersistenceActionRef = useRef<'save-and-sync' | 'sync-only' | 'skip'>('save-and-sync')
@@ -723,6 +742,7 @@ function App() {
       if(!active)return
       cloudRevisionRef.current=saved.revision
       clearPendingCloudSave(cloudMembership.companyId,token)
+      confirmDelivery(saved.payload)
       tablets.enqueue({snapshot:saved.payload,revision:saved.revision})
     },(state,problem)=>{
       if(!active)return
@@ -862,7 +882,13 @@ function App() {
           const stale = actual && Date.parse(actual.serverNow) < Date.parse(current.productionPlanningSampleAt ?? '')
           const planned = actual && !stale ? applyProductionPlanningState(current, actual) : current
           const signed = stale ? planned : applyLivePhaseChecks(planned, checks)
-          return extensions ? applyDayExtensions(signed, extensions, day, now) : signed
+          const next = extensions ? applyDayExtensions(signed, extensions, day, now) : signed
+          if (next === current || !current.nightlyPlanning?.enabled || signed === current) return next
+
+          // Reconcile tablet facts with office statuses before considering them a save.
+          const synced = syncVehicleWorkedHoursFromProduction(syncProductionJobsFromVehicles(syncOperationalStateFromJobs(next)))
+          return sameSnapshotValue(current, { ...synced, productionPlanningSampleAt: current.productionPlanningSampleAt })
+            ? current : synced
         })
         const rows = actual?.vehicleWork
         if (Array.isArray(rows)) setRecordedVehicleWork(current =>
@@ -1010,15 +1036,20 @@ function App() {
     // I salvataggi espliciti sono già verificati nel database locale, ma vanno
     // comunque inviati al cloud. I caricamenti da cloud/altre schede sono esclusi.
     const pendingToken = cloudConfig && cloudSession && cloudMembership && cloudReadyRef.current ? markPendingCloudSave(cloudMembership.companyId) : undefined
-    const localSave = persistenceAction === 'sync-only' ? Promise.resolve() : saveDatabase(data, { allowCountReduction, financialBase })
+    const localSave = persistenceAction === 'sync-only'
+      ? Promise.resolve(undefined)
+      : saveDatabase(data, { allowCountReduction, financialBase, returnSnapshot: true })
     void localSave
-      .then(async () => {
+      .then(async (persisted) => {
         if (cloudConfig && cloudSession && cloudMembership && cloudReadyRef.current && cloudRevisionRef.current !== null) {
-          // La persistenza locale può aver unito dati arrivati da altre schede.
-          const snapshot = await loadDatabase()
+          // Il salvataggio restituisce anche le modifiche unite da altre schede.
+          const snapshot = persisted ? normalizeData(persisted) : await loadDatabase()
           if (!cloudReadyRef.current) return
           cloudSyncQueueRef.current?.enqueue({snapshot,token:pendingToken})
-        } else if (acceptanceAutosaveMountedRef.current) setSaveState('local')
+        } else if (acceptanceAutosaveMountedRef.current) {
+          if (!cloudConfig && persisted) confirmDelivery(persisted)
+          setSaveState('local')
+        }
         if (!acceptanceAutosaveMountedRef.current) return
         // Concurrent saves may finish after a later save has already installed a timer.
         if (acceptanceAutosaveTimerRef.current !== null) {
@@ -1062,7 +1093,8 @@ function App() {
     const syncedFromJobs = syncOperationalStateFromJobs(data)
     const syncedForProduction = syncVehicleWorkedHoursFromProduction(syncProductionJobsFromVehicles(syncedFromJobs))
     if(data.nightlyPlanning?.enabled){
-      if(JSON.stringify(syncedForProduction.jobs)!==JSON.stringify(data.jobs)||JSON.stringify(syncedForProduction.vehicles)!==JSON.stringify(data.vehicles)||JSON.stringify(syncedForProduction.production)!==JSON.stringify(data.production))
+      if (!sameSnapshotValue(syncedForProduction.jobs, data.jobs) || !sameSnapshotValue(syncedForProduction.vehicles, data.vehicles)
+        || !sameSnapshotValue(syncedForProduction.production, data.production))
         setData(current=>({...current,jobs:syncedForProduction.jobs,vehicles:syncedForProduction.vehicles,production:syncedForProduction.production}))
       return
     }
@@ -1148,17 +1180,19 @@ function App() {
     if (next.jobs !== data.jobs) {
       const alreadyDelivered = new Set((data.jobs ?? []).filter(job => job.status === 'Consegnata').map(job => job.id))
       const delivered = next.jobs?.find(job => job.status === 'Consegnata' && !alreadyDelivered.has(job.id))
-      if (delivered) {
-        setDeliverySummary({ jobId: delivered.id, vehicleId: vehicleId ?? delivered.vehicleId })
+      if (delivered?.deliveredAt) {
+        pendingDeliveryRef.current = { jobId: delivered.id, vehicleId: vehicleId ?? delivered.vehicleId, deliveredAt: delivered.deliveredAt }
+        setDeliveryAwaitingSave(true)
         return
       }
     }
     if (!vehicleId) return
     const before = data.vehicles.find(vehicle => vehicle.id === vehicleId)
     const after = next.vehicles.find(vehicle => vehicle.id === vehicleId)
-    if (after && isVehicleDeliveredStatus(next.plannerSettings, after.status)
+    if (after?.deliveredAt && isVehicleDeliveredStatus(next.plannerSettings, after.status)
       && (!before || !isVehicleDeliveredStatus(data.plannerSettings, before.status))) {
-      setDeliverySummary({ vehicleId })
+      pendingDeliveryRef.current = { vehicleId, deliveredAt: after.deliveredAt }
+      setDeliveryAwaitingSave(true)
     }
   }
 
@@ -1253,6 +1287,9 @@ function App() {
     cloudReadyRef.current = false
     cloudRevisionRef.current = null
     cloudSyncQueueRef.current?.dispose(); cloudSyncQueueRef.current = null
+    pendingDeliveryRef.current = null
+    setDeliveryAwaitingSave(false)
+    setDeliverySummary(null)
     setCloudReady(false)
     setCloudInitializationError('')
     setCloudMembership(null)
@@ -1302,6 +1339,7 @@ function App() {
       <header><button className="menu-button" onClick={() => setMenu(true)}><Icon name="menu" /></button>{navigation.length > 1 && <button type="button" onClick={goBack} aria-label="Indietro">← Indietro</button>}<div><span className="eyebrow">PANORAMICA OPERATIVA</span><h1>{title}</h1></div><div className="header-actions"><div className="search"><Icon name="search" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cerca targa, cliente..." /></div><div className="avatar">FE</div></div></header>
       <div className="panel" role="status" aria-label="Stato salvataggio" style={{margin:'12px 24px',padding:'12px 16px'}}>
         <strong>{saveState==='local-error'?'Salvataggio sul PC non riuscito':saveState==='saving'?'Salvataggio in corso…':saveState==='synced'?'Sincronizzato nel cloud':saveState==='local'?'Salvato sul PC':saveState==='blocked'?'Salvato sul PC · sincronizzazione da verificare':'Salvato sul PC · in attesa del cloud'}</strong>
+        {deliveryAwaitingSave&&<span> · Consegna in attesa di conferma</span>}
         {saveState==='pending'&&<span> · Nuovo tentativo automatico</span>}
         {saveState==='synced'&&<span>{tabletSync==='done'?' · Lavori pubblicati sui tablet':' · Pubblicazione sui tablet da completare'}</span>}
         {saveState==='synced'&&tabletSync==='pending'&&<button type="button" className="secondary" onClick={()=>tabletQueueRef.current?.retry()}>Riprova pubblicazione tablet</button>}
@@ -1592,6 +1630,7 @@ function App() {
         skipNextHeavySyncRef.current = true
         setData(result.data)
         showNewDelivery(result.data, result.vehicleId)
+        if (!cloudConfig) confirmDelivery(result.data)
         setQuery(!modal.returnToAcceptance && view !== 'vehicles' && (view !== 'cones' || query) ? normalizePlate(input.plate) : '')
         if (modal.returnToAcceptance) {
           setView('acceptance')
