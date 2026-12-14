@@ -18,3 +18,18 @@ it('riconosce un invio già presente nel cloud senza ignorare modifiche ai recor
  remote.vehicles[0]={...vehicle,model:'Different'}
  expect(sameCloudArchive(local,remote)).toBe(false)
 })
+
+it('riconosce una revisione archiviata senza perdere le modifiche locali alle vetture', () => {
+  const local = data(), remote = data()
+  const entry: NonNullable<ErpData['operatorProgramHistory']>[number] = {
+    id: 'planner-history', date: '2026-12-14', generatedAt: '2026-12-14T08:30:00Z',
+    revision: 1, reason: 'Planner', previousPrograms: [],
+    programs: [{ date: '2026-12-14', operatorId: 'operator', operatorName: 'Operatore', revision: 1, generatedAt: '2026-12-14T08:30:00Z', tasks: [] }],
+  }
+  local.operatorProgramHistory = [entry]
+  remote.operatorProgramHistory = [{ ...entry, programs: [], archivedCounts: { operators: 1, tasks: 0 } }]
+  expect(sameCloudArchive(local, remote)).toBe(true)
+  expect(local.operatorProgramHistory[0].programs).toHaveLength(1)
+  local.vehicles[0] = { ...vehicle, model: 'Modifica locale' }
+  expect(sameCloudArchive(local, remote)).toBe(false)
+})

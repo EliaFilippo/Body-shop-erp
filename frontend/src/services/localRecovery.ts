@@ -35,6 +35,18 @@ export function recoverMissingBusinessRecords(current: ErpData,source: ErpData):
 /** A response can be committed before the browser clears its pending flag. */
 export function sameCloudArchive(local: ErpData,remote: ErpData): boolean {
  const clean=(data: ErpData)=>{const {dbRevision:_revision,dbUpdatedAt:_updated,...rest}=data;return rest}
+ const localBusiness = clean(local)
+ const cloudBusiness = clean(remote)
+ if (localBusiness.operatorProgramHistory && cloudBusiness.operatorProgramHistory) {
+   const archived = new Set(cloudBusiness.operatorProgramHistory.filter(row => row.archivedCounts).map(row => row.id))
+   localBusiness.operatorProgramHistory = localBusiness.operatorProgramHistory.map(row => {
+     if (row.archivedCounts || !archived.has(row.id)) return row
+     return { ...row, programs: [], previousPrograms: [], archivedCounts: {
+       operators: row.programs.length,
+       tasks: row.programs.reduce((sum, program) => sum + program.tasks.length, 0),
+     } }
+   })
+ }
  const equal=(a:unknown,b:unknown):boolean=>{
   if(a===b)return true
   if(!a||!b||typeof a!=='object'||typeof b!=='object')return false
@@ -43,5 +55,5 @@ export function sameCloudArchive(local: ErpData,remote: ErpData): boolean {
   const keys=Object.keys(aa).filter(k=>aa[k]!==undefined),other=Object.keys(bb).filter(k=>bb[k]!==undefined)
   return keys.length===other.length&&keys.every(k=>Object.hasOwn(bb,k)&&equal(aa[k],bb[k]))
  }
- return equal(clean(local),clean(remote))
+ return equal(localBusiness,cloudBusiness)
 }
