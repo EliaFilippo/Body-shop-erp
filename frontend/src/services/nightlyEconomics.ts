@@ -40,7 +40,7 @@ export function calculateNightlyEconomics(data:ErpData,state:ProductionPlanningS
  const manual=settings.internalCostSettings?.productiveCapacity
  const attendance=state.attendance
  const attendanceHours=new Map(attendance?.hours.map(row=>[`${row.date}/${row.operatorId}`,row.seconds]))
- const historicalHours=new Map((data.historicalActuals??[]).flatMap(row=>row.kind==='hours'
+ const historicalHours=new Map<string,number>((data.historicalActuals??[]).flatMap(row=>row.kind==='hours'
   ? [[`${row.date}/${row.operatorId}`,row.paidSeconds] as const] : []))
  const shortfalls:NonNullable<NightlyEconomicSnapshot['attendance']>['shortfalls']=[]
  const ordinarySettings={...settings,operatorDayExtensions:[]}
