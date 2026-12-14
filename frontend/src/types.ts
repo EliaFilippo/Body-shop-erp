@@ -414,6 +414,7 @@ export interface OperatorProgramHistoryEntry {
   reason: string
   programs: OperatorDayProgram[]
   previousPrograms?: OperatorDayProgram[]
+  archivedCounts?: { operators: number; tasks: number }
 }
 
 export interface PlannerAbsence {

@@ -214,8 +214,8 @@ export function OperatorProgramPage({ data, onChange, onSaveAbsences, connection
               <td>{entry.revision}</td>
               <td>{new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(entry.generatedAt))}</td>
               <td>{entry.reason}</td>
-              <td>{entry.programs.length}</td>
-              <td>{entry.programs.reduce((sum, program) => sum + program.tasks.length, 0)}</td>
+              <td>{entry.archivedCounts?.operators ?? entry.programs.length}</td>
+              <td>{entry.archivedCounts?.tasks ?? entry.programs.reduce((sum, program) => sum + program.tasks.length, 0)}</td>
             </tr>)}
             {!history.length && <tr><td colSpan={5}><div className="empty">Nessuna revisione disponibile.</div></td></tr>}
           </tbody>
