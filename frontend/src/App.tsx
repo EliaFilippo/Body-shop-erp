@@ -1354,14 +1354,14 @@ function App() {
         {view === 'dashboard' && (!cloudMembership || ['owner', 'office'].includes(cloudMembership.role)) &&
           <section className="panel" aria-label="Operatori della panoramica operativa">
             <h2>Operatori</h2>
-            <div className="row-actions">
+            <div className="row-actions operator-roles">
               {data.plannerSettings.operators.filter(operator => operator.active).map(operator => {
                 const today = toRomePlanningClock(new Date().toISOString()).slice(0, 10)
                 const artisan = operator.artisanHistory?.filter(change => change.from <= today).at(-1)?.artisan ?? false
                 return <div key={operator.id}>
                   <strong>{operator.name}</strong>{' '}
                   <button type="button" aria-label={`Artigiano · ${operator.name}`} aria-pressed={artisan}
-                    className={artisan ? 'primary' : 'secondary'} onClick={() => {
+                    className="operator-role-toggle" onClick={() => {
                       setData(current => ({
                         ...current,
                         plannerSettings: {
@@ -1373,7 +1373,10 @@ function App() {
                           } : item),
                         },
                       }))
-                    }}>Artigiano</button>
+                    }}>
+                    {artisan && <span aria-hidden="true">✓ </span>}
+                    {artisan ? 'Artigiano' : 'Operaio'}
+                  </button>
                 </div>
               })}
             </div>
