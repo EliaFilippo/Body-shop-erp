@@ -738,18 +738,19 @@ function App() {
     tabletQueueRef.current=tablets
     const queue=new CloudSaveQueue<{snapshot:ErpData;token?:string}>(async ({snapshot,token})=>{
       if(!cloudReadyRef.current||cloudRevisionRef.current===null)throw new Error('Collegamento cloud non ancora pronto.')
-      const saved=await updateCloudSnapshot(cloudMembership.companyId,cloudRevisionRef.current,snapshot,cloudSession,cloudConfig)
+      const previousRevision = cloudRevisionRef.current
+      const saved=await updateCloudSnapshot(cloudMembership.companyId,previousRevision,snapshot,cloudSession,cloudConfig)
       if(!active)return
       cloudRevisionRef.current=saved.revision
       clearPendingCloudSave(cloudMembership.companyId,token)
       confirmDelivery(saved.payload)
-      tablets.enqueue({snapshot:saved.payload,revision:saved.revision})
+      if (saved.revision !== previousRevision) tablets.enqueue({snapshot:saved.payload,revision:saved.revision})
     },(state,problem)=>{
       if(!active)return
       setSaveState(current=>current==='local-error'?current:state==='synced'&&pendingCloudSaveToken(cloudMembership.companyId)?'pending':state)
       if(problem){lastSaveProblem=problem instanceof Error?problem.message:'Invio cloud da riprovare. I dati locali sono conservati.';setError(lastSaveProblem)}
       else if(state==='synced')setError(current=>current===lastSaveProblem?'':current)
-    },canRetryCloudSave)
+    },canRetryCloudSave,300)
     cloudSyncQueueRef.current=queue
     const retry=()=>{queue.retry();tablets.retry()}
     window.addEventListener('online',retry)
@@ -1045,7 +1046,7 @@ function App() {
           // Il salvataggio restituisce anche le modifiche unite da altre schede.
           const snapshot = persisted ? normalizeData(persisted) : await loadDatabase()
           if (!cloudReadyRef.current) return
-          cloudSyncQueueRef.current?.enqueue({snapshot,token:pendingToken})
+          cloudSyncQueueRef.current?.enqueue({snapshot,token:pendingToken}, pendingDeliveryRef.current !== null)
         } else if (acceptanceAutosaveMountedRef.current) {
           if (!cloudConfig && persisted) confirmDelivery(persisted)
           setSaveState('local')

@@ -34,7 +34,7 @@ export function recoverMissingBusinessRecords(current: ErpData,source: ErpData):
 
 /** A response can be committed before the browser clears its pending flag. */
 export function sameCloudArchive(local: ErpData,remote: ErpData): boolean {
- const clean=(data: ErpData)=>{const {dbRevision:_revision,dbUpdatedAt:_updated,...rest}=data;return rest}
+ const clean=(data: ErpData)=>{const {dbRevision:_revision,dbUpdatedAt:_updated,productionPlanningSampleAt:_sample,...rest}=data;return rest}
  const localBusiness = clean(local)
  const cloudBusiness = clean(remote)
  if (localBusiness.operatorProgramHistory && cloudBusiness.operatorProgramHistory) {

@@ -4,21 +4,35 @@ export class CloudSaveQueue<T> {
  private pending: {value:T;version:number}|null=null
  private running=false
  private disposed=false
+ private batchTimer:ReturnType<typeof setTimeout>|undefined
  private timer:ReturnType<typeof setTimeout>|undefined
  private version=0
  private failures=0
  private send:(value:T)=>Promise<void>
  private report:(state:CloudSaveState,error?:unknown)=>void
  private retryable:(error:unknown)=>boolean
- constructor(send:(value:T)=>Promise<void>,report:(state:CloudSaveState,error?:unknown)=>void,retryable:(error:unknown)=>boolean){this.send=send;this.report=report;this.retryable=retryable}
- enqueue(value:T){
+ private readonly batchWindowMs:number
+ constructor(send:(value:T)=>Promise<void>,report:(state:CloudSaveState,error?:unknown)=>void,retryable:(error:unknown)=>boolean,batchWindowMs=0){this.batchWindowMs=batchWindowMs;this.send=send;this.report=report;this.retryable=retryable}
+ enqueue(value:T,immediate=false){
   this.pending={value,version:++this.version}
   this.failures=0
   this.cancelTimer()
-  void this.drain()
+  if (immediate || !this.batchWindowMs) {
+   this.retry()
+  } else if (!this.running && !this.disposed && this.batchTimer === undefined) {
+   // Use a fixed window so a steady stream of edits cannot postpone an upload.
+   this.batchTimer = setTimeout(() => {
+    this.batchTimer = undefined
+    void this.drain()
+   }, this.batchWindowMs)
+  }
  }
- retry(){this.cancelTimer();void this.drain()}
- dispose(){this.disposed=true;this.cancelTimer()}
+ retry(){this.cancelTimer();this.cancelBatch();void this.drain()}
+ dispose(){this.disposed=true;this.cancelTimer();this.cancelBatch()}
+ private cancelBatch(){
+  if (this.batchTimer !== undefined) clearTimeout(this.batchTimer)
+  this.batchTimer = undefined
+ }
  private cancelTimer(){if(this.timer!==undefined)clearTimeout(this.timer);this.timer=undefined}
  private async drain(){
   if(this.running||this.disposed||!this.pending)return

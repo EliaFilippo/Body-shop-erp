@@ -115,8 +115,8 @@ export async function updateCloudSnapshot(companyId: string, expectedRevision: n
     if(values[field]!==undefined && (!base || !sameSnapshotValue(values[field],base[field]))) changes[field]=values[field]
   }
   const removeKeys=base ? Object.keys(base).filter(field=>values[field]===undefined) : []
-  // Device bookkeeping alone is not a business edit and needs no cloud revision.
-  if(baseline && base && !removeKeys.length && Object.keys(changes).every(field=>['dbRevision','dbUpdatedAt'].includes(field)))
+  // Local revision metadata and a planner clock tick need no cloud write on their own.
+  if(baseline && base && [...Object.keys(changes), ...removeKeys].every(field=>['dbRevision','dbUpdatedAt','productionPlanningSampleAt'].includes(field)))
     return {...baseline,payload:structuredClone(data)}
   // Capture before awaiting: callers may continue editing while the request runs.
   const sent=structuredClone(data)
