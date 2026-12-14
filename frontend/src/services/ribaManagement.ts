@@ -71,11 +71,18 @@ export function ribaOverview(data: ErpData) {
   if(accounted>total||accounted<0){amounts.clear();amounts.set('',total)}
   else if(accounted<total)amounts.set('',(amounts.get('')??0)+total-accounted)
   const advance=Math.max(0,Math.min(total,cents(b.advancedAmount)))
+  const recorded=new Map<string,number>()
+  for(const [id,value] of Object.entries(b.advancedByCustomer??{})){
+   const key=customerKey(id)
+   recorded.set(key,(recorded.get(key)??0)+cents(value))
+  }
+  const useRecorded=[...recorded.values()].reduce((sum,value)=>sum+value,0)===advance
+   && [...recorded].every(([id,value])=>value>=0&&value<=(amounts.get(id)??0))
   let cumulative=0,assigned=0
   for(const [id,n] of amounts){
    cumulative+=n
    const next=total>0?Math.round(advance*cumulative/total):0
-   const part=next-assigned;assigned=next
+   const part=useRecorded ? recorded.get(id)??0 : next-assigned;assigned=next
    const r=row(id);r.loaded+=n;r.advanced+=part;r.maturity+=n-part;due(r,b.collectionDate||b.dueDate)
   }
  }

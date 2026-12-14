@@ -14,6 +14,7 @@ import {
 } from './finance'
 import { emptyData } from './erp'
 import { createDirectJob } from './workflow'
+import { ribaOverview } from './ribaManagement'
 
 const vehicle = (id: string, customerId: string): Vehicle => ({
   id,
@@ -145,6 +146,31 @@ describe('finance core rules', () => {
     expect(settled.ribaBatches[0].status).toBe('Chiusa')
     expect(settled.invoices[0].status).toBe('Incassata')
     expect(settled.invoices[0].collectedAmount).toBe(settled.invoices[0].total)
+  })
+
+  it('aggiunge un nuovo importo a maturazione a una distinta anticipata senza cambiare il saldo', () => {
+    const source = makeData()
+    source.customers.push({ ...source.customers[0], id: 'c2', name: 'Altro cliente' })
+    source.vehicles.push(vehicle('2', 'c2'))
+    const secondBilled = createInvoice(source, { customerId: 'c2', vehicleIds: ['2'], number: 'FAT-822', issueDate: '2026-03-01' })
+    const data = createInvoice(secondBilled, { customerId: 'c1', vehicleIds: ['1'], number: 'FAT-821', issueDate: '2026-03-01' })
+    const invoice = data.invoices[0]
+    const input = {
+      number: '821', bankAccountId: 'b1', presentationDate: '2026-03-02', dueDate: invoice.dueDate,
+      allocations: [{ invoiceId: invoice.id, amount: 10 }],
+    }
+    const opened = createRibaBatch(data, input)
+    const advanced = registerRibaAdvance(opened, opened.ribaBatches[0].id, 10, '2026-03-03')
+    const secondInvoice = data.invoices.find(row => row.customerId === 'c2')!
+    const updated = createRibaBatch(advanced, { ...input, allocations: [{ invoiceId: secondInvoice.id, amount: 10 }] })
+    expect(updated.ribaBatches).toHaveLength(1)
+    expect(updated.ribaBatches[0]).toMatchObject({ number: '821', total: 20, advancedAmount: 10, status: 'Anticipata' })
+    expect(updated.bankAccounts).toEqual(advanced.bankAccounts)
+    expect(updated.invoices[0].status).toBe('Anticipata')
+    expect(ribaOverview(updated).customers.find(row => row.customerId === 'c2')).toMatchObject({ advanced: 0, maturity: 1000 })
+    const closed = settleRibaBatch(updated, updated.ribaBatches[0].id, '2026-03-31')
+    expect(closed.bankAccounts[0].currentBalance).toBe(updated.bankAccounts[0].currentBalance + 10)
+    expect(() => createRibaBatch(closed, input)).toThrow('già chiusa')
   })
 
   it('riapre il credito in caso di insoluto', () => {

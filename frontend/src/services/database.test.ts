@@ -55,6 +55,21 @@ beforeEach(async () => {
 })
 
 describe('database persistente', () => {
+  it('salva una modifica finanziaria dopo un salvataggio del planner senza conflitto', async () => {
+    await saveDatabase(data)
+    const base = await loadDatabase()
+    await saveDatabase({
+      ...base, plannerSettings: { ...base.plannerSettings, monthlyRevenueGoal: 50000 },
+    })
+    const bank = { id: 'bank', name: 'Banca prova', iban: '', currentBalance: 0, creditLimit: 0,
+      blockOverLimit: true, minimumBalanceAlert: 0, createdAt: '2026-12-14T08:00:00Z' }
+    await saveDatabase({ ...base, bankAccounts: [bank] }, { financialBase: base })
+    expect((await loadDatabase()).bankAccounts).toEqual([bank])
+    expect((await loadDatabase()).plannerSettings.monthlyRevenueGoal).toBe(50000)
+    await expect(saveDatabase({ ...base, bankAccounts: [{ ...bank, currentBalance: 100 }] },
+      { financialBase: base })).rejects.toThrow('modificati in un’altra scheda')
+    expect((await loadDatabase()).bankAccounts).toEqual([bank])
+  })
   it('segnala subito un aggiornamento dell’archivio bloccato da un’altra scheda e riprende quando si chiude', async () => {
     const oldTab = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open(DB_NAME, CURRENT_VERSION - 1)

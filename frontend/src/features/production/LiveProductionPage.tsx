@@ -60,6 +60,8 @@ export function LiveProductionPage() {
   const [password, setPassword] = useState('')
   const [selectionMode,setSelectionMode] = useState<'automatic'|'manual'>('manual')
   const [vehicleSearch,setVehicleSearch]=useState('')
+  const [vehiclePage, setVehiclePage] = useState(0)
+  const [adminOpen, setAdminOpen] = useState(false)
   const [manualVehicleId, setManualVehicleId] = useState<string | null>(null)
   const [phaseChoices, setPhaseChoices] = useState<Record<string, string>>({})
   const [openedEarlyTaskId, setOpenedEarlyTaskId] = useState<string | null>(null)
@@ -193,6 +195,15 @@ export function LiveProductionPage() {
   const programDay = romeDay(feed?.serverNow && Number.isFinite(Date.parse(feed.serverNow)) ? feed.serverNow : new Date().toISOString())
   const todayProgram = (feed?.program ?? []).filter(task => Number.isFinite(Date.parse(task.startAt)) && romeDay(task.startAt) === programDay)
   const ownRunning = feed?.jobs.find(j => j.ownStatus === 'running')
+  const query = vehicleSearch.replace(/\s/g, '').toLowerCase()
+  const orderedJobs = [...(feed?.jobs ?? [])].sort((a,b) =>
+    Number(['running', 'paused'].includes(b.ownStatus ?? '')) - Number(['running', 'paused'].includes(a.ownStatus ?? '')))
+  const matchingJobs = orderedJobs.filter(job =>
+    (!manualVehicleId || selectionMode !== 'manual' || !feed?.manualSelection || job.jobId === manualVehicleId)
+    && (!query || `${job.plate} ${job.coneNumber ?? ''} ${job.number}`.replace(/\s/g, '').toLowerCase().includes(query)))
+  const pageSize = 8
+  const page = Math.min(vehiclePage, Math.max(0, Math.ceil(matchingJobs.length / pageSize) - 1))
+  const visibleJobs = matchingJobs.slice(page * pageSize, (page + 1) * pageSize)
 
   const timeAlert = liveTimeAlert(feed, (performance.now() - lastSample.current) / 1000, stale)
 
@@ -231,7 +242,7 @@ export function LiveProductionPage() {
         {todayProgram.length ? <ol>{todayProgram.map(task => <li key={task.id}><strong>{task.coneNumber!=null&&<span className="live-program-cone">CONO {task.coneNumber}</span>}{task.plate} · {phaseDisplayName(task.phaseName)}</strong>
           {task.id.startsWith('office-manual:') ? <p>Programma manuale dell’ufficio</p> : task.id.startsWith('early-phase:') ? <p>Fase indipendente anticipata</p> : task.updatedFromManual && <p>Fase aggiornata dalle lavorazioni manuali.</p>}<p>Previsto: {new Date(task.startAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}</p>
           {!!task.panels?.length && <p>{task.panels.join(', ')}</p>}
-          {task.ready ? <a href={`#vettura-${encodeURIComponent(task.jobId)}`} onClick={() => {setOpenedEarlyTaskId(task.id.startsWith('early-phase:') ? task.id : null);setSelectionMode(task.id.startsWith('early-phase:') ? 'manual' : 'automatic');setVehicleSearch('');setPhaseChoices(current => ({ ...current, [task.jobId]: task.phaseId }))}}>Apri vettura e fase</a>
+          {task.ready ? <a href={`#vettura-${encodeURIComponent(task.jobId)}`} onClick={() => {setOpenedEarlyTaskId(task.id.startsWith('early-phase:') ? task.id : null);setSelectionMode(task.id.startsWith('early-phase:') ? 'manual' : 'automatic');setManualVehicleId(task.id.startsWith('early-phase:') ? task.jobId : null);setVehiclePage(Math.floor(Math.max(0, orderedJobs.findIndex(job => job.jobId === task.jobId)) / pageSize));setVehicleSearch('');setPhaseChoices(current => ({ ...current, [task.jobId]: task.phaseId }))}}>Apri vettura e fase</a>
             : task.id.startsWith('office-manual:') ? <p>Fase in programma, da verificare prima di avviarla.</p>
             : <p>Pubblicazione automatica in corso. Se il lavoro non compare, l’ufficio può verificare i dati mancanti in Produzione.</p>}</li>)}</ol>
           : <p>Nessun lavoro assegnato nel Programma operatori. Puoi consultare le vetture disponibili qui sotto.</p>}
@@ -239,7 +250,7 @@ export function LiveProductionPage() {
       {publicationWarning&&['owner','office'].includes(feed.role)&&<p role="status">Pubblicazione automatica: {publicationWarning}</p>}
       {['owner', 'office'].includes(feed.role) && <ProductionControlPanel connection={{ companyId, session, config: config! }} />}
       <p>Ogni fase ha una quota del budget della vettura. I colleghi sulla stessa fase consumano la stessa quota. Pausa e Fine fermano soltanto il tuo timer.</p>
-      <section className="live-day-hours"><h2>Scegli una vettura · anche fuori programma</h2><label>Cerca targa o cono<input type="search" value={vehicleSearch} onChange={e=>setVehicleSearch(e.target.value)} /></label><p>Tutti vedono le vetture aperte. In manuale scegli qualsiasi fase di lavorazione, anche non prevista nel preventivo, fuori mansione o già completata per un intervento aggiuntivo. Passando a un altro lavoro, il tuo timer precedente va in pausa. Il programma automatico mantiene le priorità e il ricalcolo a ogni fase completata e quello notturno.</p>{feed.manualSelection && <label>Scelta del lavoro<select aria-label="Modalità scelta lavoro" value={selectionMode} disabled={busy} onChange={e=>{setSelectionMode(e.target.value as 'automatic'|'manual');setPhaseChoices({});setOpenedEarlyTaskId(null)}}>
+      <section className="live-day-hours"><h2>Scegli una vettura · anche fuori programma</h2><label>Cerca targa o cono<input type="search" value={vehicleSearch} onChange={e=>{setVehicleSearch(e.target.value);setManualVehicleId(null);setVehiclePage(0)}} /></label><p>Tutti vedono le vetture aperte. In manuale scegli qualsiasi fase di lavorazione, anche non prevista nel preventivo, fuori mansione o già completata per un intervento aggiuntivo. Passando a un altro lavoro, il tuo timer precedente va in pausa. Il programma automatico mantiene le priorità e il ricalcolo a ogni fase completata e quello notturno.</p>{feed.manualSelection && <label>Scelta del lavoro<select aria-label="Modalità scelta lavoro" value={selectionMode} disabled={busy} onChange={e=>{setSelectionMode(e.target.value as 'automatic'|'manual');setPhaseChoices({});setOpenedEarlyTaskId(null)}}>
         <option value="automatic">Automatica · fasi abilitate e programma</option><option value="manual">Manuale · scegli vettura e fase</option>
       </select></label>}</section>
       {feed.manualSelection && <section className="live-day-hours" aria-label="Selezione manuale per cono">
@@ -256,7 +267,7 @@ export function LiveProductionPage() {
         {selectionMode==='manual' && !manualVehicleId && <p>Tocca una vettura per aprire la scheda e scegliere la fase di lavoro.</p>}
       </section>}
       <section className="live-job-grid" aria-label="Vetture disponibili">
-        {feed.jobs.filter(job=>!manualVehicleId||selectionMode!=='manual'||!feed.manualSelection||job.jobId===manualVehicleId).filter(job=>!vehicleSearch.trim()||`${job.plate} ${job.coneNumber??''} ${job.number}`.replace(/\s/g,'').toLowerCase().includes(vehicleSearch.replace(/\s/g,'').toLowerCase())).map(job => {
+        {visibleJobs.map(job => {
           const totalClock = liveCountdown(job, (performance.now() - lastSample.current) / 1000)
           const manual = selectionMode === 'manual' && feed.manualSelection
           const availablePhases = (job.phases ?? []).filter(p => p.name !== 'Consegna' && (manual || (!p.notRequired && p.automaticAllowed !== false && !['Completata', 'Bloccata'].includes(p.status))))
@@ -341,8 +352,14 @@ export function LiveProductionPage() {
         })}
         {!feed.jobs.length && <p>Le commesse confermate compariranno automaticamente dopo la sincronizzazione.</p>}
       </section>
+      {matchingJobs.length > pageSize && <nav aria-label="Pagine vetture in produzione" className="live-controls">
+        <button type="button" disabled={page === 0} onClick={() => setVehiclePage(page - 1)}>Vetture precedenti</button>
+        <span>{page * pageSize + 1}–{Math.min((page + 1) * pageSize, matchingJobs.length)} di {matchingJobs.length}</span>
+        <button type="button" disabled={(page + 1) * pageSize >= matchingJobs.length} onClick={() => setVehiclePage(page + 1)}>Altre vetture</button>
+      </nav>}
       {['owner', 'office'].includes(feed.role) && <EmployeeHours feed={feed} session={session} config={config!} elapsed={(performance.now() - lastSample.current) / 1000} stale={stale} />}
-      {feed.role === 'owner' && snapshot && <details className="live-admin"><summary>Configurazione tablet e budget · Titolare</summary>
+      {feed.role === 'owner' && snapshot && <details className="live-admin" onToggle={event => setAdminOpen(event.currentTarget.open)}><summary>Configurazione tablet e budget · Titolare</summary>
+        {adminOpen && <>
         <OperatorPinAdmin companyId={companyId} operators={snapshot.payload.plannerSettings.operators} session={session} config={config!} />
         <h2>Collega gli account agli operatori</h2><p>Gli account devono già appartenere all’azienda. Un profilo per operatore. Anche un account Ufficio può essere collegato: conserva l’accesso all’ufficio e usa sul tablet le mansioni e gli orari del proprio operatore.</p>
         {feed.members.map(member => <label key={member.userId}>{member.name}<select aria-label={`Operatore per ${member.name}`} value={member.operatorId ?? ''} disabled={busy}
@@ -357,6 +374,7 @@ export function LiveProductionPage() {
             {problem ? <p>{problem}</p> : <p>Ricavo {budget!.revenue.toFixed(2)} € − materiali {budget!.materials.toFixed(2)} € − costi diretti {budget!.directCosts.toFixed(2)} € = budget {budget!.budget.toFixed(2)} €</p>}
             <p>{feed.jobs.some(j=>j.jobId===job.id)?'Disponibile sui tablet':problem?'Completa i dati indicati: la pubblicazione riprova automaticamente.':'Pubblicazione automatica in corso.'}</p></div>
         })}
+        </>}
       </details>}
     </>}
   </main>
