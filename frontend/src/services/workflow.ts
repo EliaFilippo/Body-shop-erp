@@ -991,8 +991,16 @@ function blockedReason(job: RepairJob) {
 	return job.blocks[0] || ''
 }
 
-function isJobStatusOperational(status: JobStatus) {
-	return status !== 'Annullata'
+function latestJobByVehicle(jobs: RepairJob[]) {
+	const byVehicle = new Map<string, RepairJob>()
+	for (const job of jobs) {
+		if (!job.vehicleId || job.status === 'Annullata') continue
+		const previous = byVehicle.get(job.vehicleId)
+		if (!previous || (job.createdAt ?? '') > (previous.createdAt ?? '')) {
+			byVehicle.set(job.vehicleId, job)
+		}
+	}
+	return byVehicle
 }
 
 function stabilizeJobStatusFromPhases(job: RepairJob): JobStatus {
@@ -1746,9 +1754,10 @@ export function updateQualityChecklistTemplates(data: ErpData, labels: string[])
 export function syncJobsWithVehicles(data: ErpData): ErpData {
 	const jobs = data.jobs ?? []
 	if (!jobs.length) return data
+	const currentJobs = latestJobByVehicle(jobs)
 	const syncedVehicles = data.vehicles.map((vehicle) => {
-		const job = jobs.find((item) => item.vehicleId === vehicle.id && item.status !== 'Consegnata' && item.status !== 'Annullata')
-		if (!job) return vehicle
+		const job = currentJobs.get(vehicle.id)
+		if (!job || job.status === 'Consegnata') return vehicle
 		const plannedMinutes = estimateVehicleTotalMinutes(job.lines ?? [])
 		const resetWorkedHours = job.status === 'Da pianificare' || job.status === 'Pianificata'
 		return {
@@ -1785,12 +1794,11 @@ export function syncOperationalStateFromJobs(data: ErpData): ErpData {
 	const jobs = base.jobs ?? []
 	if (!jobs.length) return base
 	let withSuggestedStatuses = base
-	for (const job of jobs) {
-		if (!job.vehicleId || job.status === 'Annullata') continue
-		const vehicle = withSuggestedStatuses.vehicles.find((item) => item.id === job.vehicleId)
+	for (const [vehicleId, job] of latestJobByVehicle(jobs)) {
+		const vehicle = withSuggestedStatuses.vehicles.find((item) => item.id === vehicleId)
 		if (!vehicle || (job.status === 'Consegnata' && isVehicleDeliveredStatus(withSuggestedStatuses.plannerSettings, vehicle.status))) continue
 		const suggested = suggestVehicleStatus(withSuggestedStatuses.plannerSettings, vehicle, job.status)
-		if (!suggested) continue
+		if (!suggested || (vehicle.statusMode === 'automatic' && vehicle.status === suggested)) continue
 		withSuggestedStatuses = changeVehicleStatus(withSuggestedStatuses, vehicle.id, suggested, {
 			source: 'automatic',
 			note: `Suggerimento automatico da workflow: ${job.status}.`,
@@ -1819,8 +1827,9 @@ export function syncOperationalStateFromJobs(data: ErpData): ErpData {
 		}
 	})
 
+	const currentJobs = latestJobByVehicle(normalizedJobs)
 	const vehicles = withSuggestedStatuses.vehicles.map((vehicle) => {
-		const linkedJob = normalizedJobs.find((job) => isJobStatusOperational(job.status) && job.vehicleId === vehicle.id)
+		const linkedJob = currentJobs.get(vehicle.id)
 		if (!linkedJob) return vehicle
 		const currentPhase = currentWorkflowPhase(linkedJob)
 		const activeOperators = currentPhase ? phaseActiveOperators(currentPhase) : []
@@ -1847,14 +1856,12 @@ export function syncOperationalStateFromJobs(data: ErpData): ErpData {
 		identities: [{ role: 'production' as const, operatorId: 'tablet-operator', operatorName: 'Operatore Produzione' }],
 	}
 	const byVehicle = new Map(production.jobs.map((job) => [job.vehicleId, job]))
-	const operationalJobs = normalizedJobs.filter((job) => isJobStatusOperational(job.status) && job.vehicleId)
 	const upserted = production.jobs.map((row) => ({ ...row }))
-	for (const workflowJob of operationalJobs) {
-		if (!workflowJob.vehicleId) continue
+	for (const [vehicleId, workflowJob] of currentJobs) {
 		const phase = currentWorkflowPhase(workflowJob)
 		const activeOperators = phase ? phaseActiveOperators(phase) : []
 		const nextRow: ProductionJobState = {
-			vehicleId: workflowJob.vehicleId,
+			vehicleId,
 			phase: productionPhaseFromWorkflow(workflowJob),
 			priority: workflowJob.priority,
 			assignedWorks: [
@@ -1864,15 +1871,15 @@ export function syncOperationalStateFromJobs(data: ErpData): ErpData {
 			],
 			operationalNotes: blockedReason(workflowJob) || workflowJob.notes,
 			promisedAt: workflowJob.expectedDeliveryDate,
-			updatedAt: byVehicle.get(workflowJob.vehicleId)?.updatedAt || workflowJob.updatedAt || base.vehicles.find((vehicle) => vehicle.id === workflowJob.vehicleId)?.createdAt || now(),
+			updatedAt: byVehicle.get(vehicleId)?.updatedAt || workflowJob.updatedAt || base.vehicles.find((vehicle) => vehicle.id === vehicleId)?.createdAt || now(),
 		}
-		const existing = byVehicle.get(workflowJob.vehicleId)
+		const existing = byVehicle.get(vehicleId)
 		if (!existing) {
 			upserted.push(nextRow)
 			continue
 		}
 		if (sameProductionJob(existing, nextRow)) continue
-		const index = upserted.findIndex((row) => row.vehicleId === workflowJob.vehicleId)
+		const index = upserted.findIndex((row) => row.vehicleId === vehicleId)
 		if (index >= 0) upserted[index] = { ...existing, ...nextRow }
 	}
 

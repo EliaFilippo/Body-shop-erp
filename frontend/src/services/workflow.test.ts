@@ -2243,3 +2243,28 @@ it('closes unfinished phases when the office delivers a vehicle', () => {
   })
   expect(syncOperationalStateFromJobs(repaired).jobs).toEqual(repaired.jobs)
 })
+
+it.each([true, false])('uses the latest commessa for vehicle state across refreshes (latest first: %s)', (latestFirst) => {
+  const data = createDirectJob(makeData(), {
+    customerId: 'c1', vehicleId: 'v1', plate: 'AB123CD', companyName: '', contactName: '',
+    entryDate: '2026-12-14', expectedDeliveryDate: '', priority: 'Normale', responsible: '',
+    notes: '', lines: [{ description: 'Riparazione', category: 'carrozzeria', quantity: 1, unitPrice: 120, discount: 0, vatRate: 22 }],
+  })
+  const newest = { ...data.jobs![0], createdAt: '2026-12-14T10:11:31.056Z', status: 'Da pianificare' as const }
+  const older = {
+    ...newest, id: 'previous-job', number: 'COMM-00001', createdAt: '2026-12-11T10:46:25.197Z',
+    status: 'Consegnata' as const, deliveredAt: '2026-12-14T10:09:03.431Z',
+  }
+  const withHistory = changeVehicleStatus({ ...data, jobs: [older] }, 'v1', 'consegnata', { source: 'automatic' })
+  const withReturn = { ...withHistory, jobs: latestFirst ? [newest, older] : [older, newest] }
+  const synced = syncOperationalStateFromJobs(withReturn)
+  expect(synced.vehicles[0]).toMatchObject({ status: 'da-pianificare' })
+  expect(synced.vehicles[0].statusHistory).toHaveLength((withHistory.vehicles[0].statusHistory?.length ?? 0) + 1)
+  expect(synced.jobs?.find(job => job.id === older.id)?.deliveredAt).toBe(older.deliveredAt)
+  const productionRows = synced.production?.jobs.filter(job => job.vehicleId === 'v1')
+  expect(productionRows).toHaveLength(1)
+  expect(productionRows?.[0].assignedWorks[0]).toBe(newest.number)
+  const refreshed = syncOperationalStateFromJobs(synced)
+  expect(refreshed.vehicles[0].statusHistory).toEqual(synced.vehicles[0].statusHistory)
+  expect(refreshed.coneHistory).toEqual(synced.coneHistory)
+})
