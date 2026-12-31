@@ -5,3 +5,6 @@ verify_jwt = false
 
 [functions.nightly-planner]
 verify_jwt = false
+
+[functions.private-password-recovery]
+verify_jwt = false

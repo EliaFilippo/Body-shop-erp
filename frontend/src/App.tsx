@@ -30,6 +30,7 @@ import type { OperatorDayExtension } from './types'
 import { GoalProgressPanel } from './features/dashboard/GoalProgressPanel'
 import { ConfirmedWorkOverview } from './features/dashboard/ConfirmedWorkOverview'
 import { ProductionControlPanel } from './features/production/ProductionControlPanel'
+import { PrivatePasswordRecoveryScreen, readPrivatePasswordRecovery } from './features/production/PrivatePasswordRecovery'
 const EliasCatalogSettings = lazy(() => import('./features/catalog/EliasCatalogSettings').then(module => ({default:module.EliasCatalogSettings})))
 import { syncConfirmedProductionJobs, publishProductionJobs } from './services/liveProduction'
 import { quoteCustomerLines } from './services/quotePricing'
@@ -647,6 +648,7 @@ function App() {
   const blockedByOrigin = isFileOrigin()
   const cloudConfig = useMemo(() => getCloudAuthConfig(), [])
   const [recoveryAccessToken, setRecoveryAccessToken] = useState<string | null>(() => getRecoveryAccessToken())
+  const [privatePasswordRecovery, setPrivatePasswordRecovery] = useState(readPrivatePasswordRecovery)
   const [cloudSession, setCloudSession] = useState<CloudAuthSession | null>(() => cloudConfig ? readCloudSession() : null)
   useCloudSessionRenewal(cloudSession, cloudConfig, next => setCloudSession(current=>current?.userId===next.userId?next:current), () => {cloudReadyRef.current=false;setCloudReady(false);setCloudSession(null)})
   const [cloudMembership, setCloudMembership] = useState<CloudCompanyMembership | null>(null)
@@ -1280,6 +1282,15 @@ function App() {
   }
   if (cloudConfig && !cloudSession) {
     return <CloudLoginScreen config={cloudConfig} onAuthenticated={(session, membership) => { setCloudSession(session); setCloudMembership(membership) }} />
+  }
+  if (cloudConfig && cloudSession && privatePasswordRecovery) {
+    return <PrivatePasswordRecoveryScreen config={cloudConfig} session={cloudSession}
+      recovery={privatePasswordRecovery} onClose={() => {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('code')
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash)
+        setPrivatePasswordRecovery(null)
+      }} />
   }
   if (cloudConfig && cloudMembership?.role === 'production') return <Suspense fallback={<p role="status">Apertura produzione…</p>}><LiveProductionPage /></Suspense>
   const logoutCloud = async () => {

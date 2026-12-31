@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { productionRpc } from '../../services/liveProduction'
 import type { NoticesConnection } from './PhaseNotices'
+import { PrivatePasswordRecoveryButton } from './PrivatePasswordRecovery'
 export function PrivatePasswordSettings({connection}:{connection:NoticesConnection}) {
  const [configured,setConfigured]=useState<boolean|null>(null)
  const [old,setOld]=useState(''),[password,setPassword]=useState(''),[repeat,setRepeat]=useState('')
@@ -13,6 +14,6 @@ export function PrivatePasswordSettings({connection}:{connection:NoticesConnecti
    <label>Nuova password dei blocchi<input type="password" autoComplete="new-password" minLength={8} required value={password} onChange={e=>setPassword(e.target.value)} /></label>
    <label>Ripeti nuova password<input type="password" autoComplete="new-password" minLength={8} required value={repeat} onChange={e=>setRepeat(e.target.value)} /></label>
    <button disabled={busy}>{busy?'Salvataggio…':configured?'Cambia password dei blocchi':'Imposta password dei blocchi'}</button>
-  </form>}{message&&<p role="status">{message}</p>}
+  </form>}{configured && <PrivatePasswordRecoveryButton connection={connection} />}{message&&<p role="status">{message}</p>}
  </details>
 }
