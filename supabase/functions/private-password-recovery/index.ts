@@ -52,7 +52,17 @@ Deno.serve(async req => {
         method: 'POST', headers: authHeaders,
         body: JSON.stringify({ email, create_user: false, code_challenge: challenge, code_challenge_method: 's256' }),
       })
-      if (!sent.ok) return reply({ message: 'Invio del link non riuscito. Riprova tra un minuto.' }, 503)
+      if (!sent.ok) {
+        const failure = await sent.json().catch(() => null)
+        const errorCode = failure?.error_code ?? sent.headers.get('x-sb-error-code')
+        if (errorCode === 'over_email_send_rate_limit') {
+          return reply({ message: 'Limite di invio email raggiunto. Attendi prima di richiedere un nuovo link.' }, 429)
+        }
+        if (sent.status === 429) {
+          return reply({ message: 'Troppe richieste ravvicinate. Attendi prima di riprovare.' }, 429)
+        }
+        return reply({ message: 'Invio del link non riuscito. Riprova più tardi.' }, 503)
+      }
       return reply({ requestId })
     }
 
