@@ -3,20 +3,11 @@ import type { CloudAuthConfig, CloudAuthSession } from '../../services/cloudAuth
 import { authenticatedCloudFetch } from '../../services/cloudSession'
 import type { NoticesConnection } from './PhaseNotices'
 
-const requestKey = 'body-shop-private-password-recovery'
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 export function readPrivatePasswordRecovery() {
   const code = new URLSearchParams(location.search).get('code')
-  if (!code || !uuid.test(code)) return null
-  try {
-    const saved = JSON.parse(localStorage.getItem(requestKey) ?? 'null')
-    return uuid.test(saved?.requestId ?? '') && uuid.test(saved?.companyId ?? '')
-      ? { requestId: String(saved.requestId), companyId: String(saved.companyId), code }
-      : null
-  } catch {
-    return null
-  }
+  return code && uuid.test(code) ? code : null
 }
 
 async function recoveryRequest(
@@ -40,14 +31,11 @@ export function PrivatePasswordRecoveryButton({ connection }: { connection: Noti
     setBusy(true)
     setMessage('')
     try {
-      // Check storage before sending. The link needs this browser's request ID.
-      localStorage.getItem(requestKey)
       const { requestId } = await recoveryRequest(connection.config, connection.session, {
         action: 'start', companyId: connection.companyId,
       })
       if (!requestId) throw new Error('Invio del link non confermato.')
-      localStorage.setItem(requestKey, JSON.stringify({ requestId, companyId: connection.companyId }))
-      setMessage('Link inviato alla casella riservata del titolare. Aprilo entro 15 minuti nello stesso browser.')
+      setMessage('Link inviato alla casella riservata del titolare. Aprilo entro 15 minuti. Se richiesto, accedi come titolare per continuare.')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Invio del link non riuscito.')
     } finally {
@@ -63,10 +51,11 @@ export function PrivatePasswordRecoveryButton({ connection }: { connection: Noti
   </div>
 }
 
-export function PrivatePasswordRecoveryScreen({ config, session, recovery, onClose }: {
+export function PrivatePasswordRecoveryScreen({ config, session, companyId, code, onClose }: {
   config: CloudAuthConfig
   session: CloudAuthSession
-  recovery: NonNullable<ReturnType<typeof readPrivatePasswordRecovery>>
+  companyId: string
+  code: string
   onClose: () => void
 }) {
   const [password, setPassword] = useState('')
@@ -89,11 +78,10 @@ export function PrivatePasswordRecoveryScreen({ config, session, recovery, onClo
     setBusy(true)
     setMessage('')
     try {
-      const result = await recoveryRequest(config, session, { action: 'finish', ...recovery, password })
+      const result = await recoveryRequest(config, session, { action: 'finish', companyId, code, password })
       if (!result.ok) throw new Error('Salvataggio non confermato.')
       setPassword('')
       setRepeat('')
-      try { localStorage.removeItem(requestKey) } catch { /* Il link è già stato consumato sul server. */ }
       setDone(true)
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Salvataggio non riuscito.')
