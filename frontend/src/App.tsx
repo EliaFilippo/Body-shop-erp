@@ -104,7 +104,7 @@ function readCloudSession(): CloudAuthSession | null {
   return config?readStoredCloudSession('office',config):null
 }
 
-function CloudLoginScreen({ config, onAuthenticated }: { config: CloudAuthConfig; onAuthenticated: (session: CloudAuthSession, membership: CloudCompanyMembership) => void }) {
+function CloudLoginScreen({ config, continuingBlocksRecovery, onAuthenticated }: { config: CloudAuthConfig; continuingBlocksRecovery?: boolean; onAuthenticated: (session: CloudAuthSession, membership: CloudCompanyMembership) => void }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -132,7 +132,9 @@ function CloudLoginScreen({ config, onAuthenticated }: { config: CloudAuthConfig
       <div className="brand cloud-login-brand"><div className="brand-mark">E</div><div><strong>ELIAS</strong><span>BODY SHOP ERP</span></div></div>
       <span className="eyebrow">ACCESSO SICURO</span>
       <h1>Entra nel gestionale</h1>
-      <p>Usa l'account aziendale invitato. La password viene inviata direttamente a Supabase e non viene salvata.</p>
+      <p>{continuingBlocksRecovery
+        ? 'Accedi con la password che usi di solito. Dopo l’accesso potrai scegliere la nuova password dei blocchi.'
+        : "Usa l'account aziendale invitato. La password viene inviata direttamente a Supabase e non viene salvata."}</p>
       <form onSubmit={submit} className="cloud-login-form">
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required /></label>
         <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
@@ -1281,11 +1283,11 @@ function App() {
     }} />
   }
   if (cloudConfig && !cloudSession) {
-    return <CloudLoginScreen config={cloudConfig} onAuthenticated={(session, membership) => { setCloudSession(session); setCloudMembership(membership) }} />
+    return <CloudLoginScreen config={cloudConfig} continuingBlocksRecovery={Boolean(privatePasswordRecovery)} onAuthenticated={(session, membership) => { setCloudSession(session); setCloudMembership(membership) }} />
   }
-  if (cloudConfig && cloudSession && privatePasswordRecovery) {
+  if (cloudConfig && cloudSession && privatePasswordRecovery && cloudMembership?.role === 'owner') {
     return <PrivatePasswordRecoveryScreen config={cloudConfig} session={cloudSession}
-      recovery={privatePasswordRecovery} onClose={() => {
+      companyId={cloudMembership.companyId} code={privatePasswordRecovery} onClose={() => {
         const url = new URL(window.location.href)
         url.searchParams.delete('code')
         window.history.replaceState(null, '', url.pathname + url.search + url.hash)

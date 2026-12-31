@@ -19,20 +19,23 @@ afterEach(() => {
   history.replaceState(null, '', '/')
 })
 
-it('binds the email callback to a request started on this browser', async () => {
-  history.replaceState(null, '', '/?code=' + code)
+it('recognizes the email callback in a browser with empty storage', () => {
   expect(readPrivatePasswordRecovery()).toBeNull()
+  history.replaceState(null, '', '/?code=' + code)
+  expect(readPrivatePasswordRecovery()).toBe(code)
+})
+
+it('requests the link for the signed-in company', async () => {
   mock.fetch.mockResolvedValueOnce(Response.json({ requestId }))
   render(<PrivatePasswordRecoveryButton connection={connection} />)
   fireEvent.click(screen.getByText('Ho dimenticato la password dei blocchi'))
   expect(await screen.findByText(/Link inviato/)).toBeInTheDocument()
-  expect(readPrivatePasswordRecovery()).toEqual({ requestId, code, companyId: connection.companyId })
   expect(JSON.parse(mock.fetch.mock.calls[0][1].body)).toEqual({ action: 'start', companyId: connection.companyId })
 })
 
 it('requires matching passwords and sends the email proof to the recovery function', async () => {
   mock.fetch.mockResolvedValueOnce(Response.json({ ok: true }))
-  render(<PrivatePasswordRecoveryScreen {...connection} recovery={{ requestId, code, companyId: connection.companyId }}
+  render(<PrivatePasswordRecoveryScreen {...connection} code={code}
     onClose={vi.fn()} />)
   fireEvent.change(screen.getByLabelText('Nuova password dei blocchi'), { target: { value: 'new-password' } })
   fireEvent.change(screen.getByLabelText('Ripeti password'), { target: { value: 'wrong-password' } })
@@ -43,6 +46,6 @@ it('requires matching passwords and sends the email proof to the recovery functi
   fireEvent.click(screen.getByText('Salva nuova password'))
   expect(await screen.findByText('Password dei blocchi aggiornata')).toBeInTheDocument()
   expect(JSON.parse(mock.fetch.mock.calls[0][1].body)).toEqual({
-    action: 'finish', requestId, code, companyId: connection.companyId, password: 'new-password',
+    action: 'finish', code, companyId: connection.companyId, password: 'new-password',
   })
 })

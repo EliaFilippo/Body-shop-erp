@@ -26,7 +26,7 @@ Deno.serve(async req => {
   try {
     const raw = await req.text()
     if (raw.length > 4096) return reply({ message: 'Richiesta troppo grande.' }, 413)
-    const { action, companyId, requestId, code, password } = JSON.parse(raw)
+    const { action, companyId, code, password } = JSON.parse(raw)
     if (!uuid.test(companyId ?? '')) return reply({ message: 'Azienda non valida.' }, 400)
     const token = req.headers.get('Authorization')?.match(/^Bearer (\S+)$/i)?.[1]
     if (!token) return reply({ message: 'Accedi con il profilo titolare.' }, 401)
@@ -56,17 +56,17 @@ Deno.serve(async req => {
       return reply({ requestId })
     }
 
-    if (action !== 'finish' || !uuid.test(requestId ?? '') || !uuid.test(code ?? ''))
+    if (action !== 'finish' || !uuid.test(code ?? ''))
       return reply({ message: invalidLink }, 400)
     if (typeof password !== 'string' || [...password].length < 8 || encoder.encode(password).length > 72)
       return reply({ message: 'Scegli una password di almeno 8 caratteri e massimo 72 byte.' }, 400)
 
     const { data: ticket, error } = await db.from('production_private_recovery')
-      .select('verified_email, code_verifier')
-      .eq('company_id', companyId).eq('owner_id', ownerId).eq('request_id', requestId)
+      .select('verified_email, code_verifier, request_id')
+      .eq('company_id', companyId).eq('owner_id', ownerId)
       .gte('requested_at', new Date(Date.now() - 15 * 60_000).toISOString()).maybeSingle()
     if (error) return reply({ message: 'Recupero temporaneamente non disponibile.' }, 503)
-    if (!ticket?.code_verifier) return reply({ message: invalidLink }, 400)
+    if (!ticket?.code_verifier || !ticket.request_id) return reply({ message: invalidLink }, 400)
 
     // Supabase only redeems this code with the verifier generated for this email request.
     const exchange = await fetch(url + '/auth/v1/token?grant_type=pkce', {
@@ -80,7 +80,7 @@ Deno.serve(async req => {
       if (proof.user?.id !== ownerId || proof.user.email?.toLowerCase() !== ticket.verified_email)
         return reply({ message: invalidLink }, 400)
       const result = await db.rpc('production_private_recovery_finish', {
-        p_company_id: companyId, p_owner_id: ownerId, p_request_id: requestId,
+        p_company_id: companyId, p_owner_id: ownerId, p_request_id: ticket.request_id,
         p_email: ticket.verified_email, p_new_password: password,
       })
       if (result.error) return reply({ message: 'Salvataggio non riuscito. Richiedi un nuovo link.' }, 503)
