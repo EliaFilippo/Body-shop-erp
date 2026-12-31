@@ -47,9 +47,10 @@ Deno.serve(async req => {
       if (!email) return reply({ message: 'Attendi un minuto prima di chiedere un altro link.' }, 429)
 
       const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(verifier))))
-      const sent = await fetch(url + '/auth/v1/recover?redirect_to=' + encodeURIComponent(redirect), {
+      // Use the verification email template, separate from account password recovery.
+      const sent = await fetch(url + '/auth/v1/otp?redirect_to=' + encodeURIComponent(redirect), {
         method: 'POST', headers: authHeaders,
-        body: JSON.stringify({ email, code_challenge: challenge, code_challenge_method: 's256' }),
+        body: JSON.stringify({ email, create_user: false, code_challenge: challenge, code_challenge_method: 's256' }),
       })
       if (!sent.ok) return reply({ message: 'Invio del link non riuscito. Riprova tra un minuto.' }, 503)
       return reply({ requestId })
