@@ -83,21 +83,21 @@ it('proposes only the sum missing before an F24 and the monthly owner target', (
  d.bankAccounts[0].currentBalance = 11000
  d.plannerSettings.ownerWithdrawalPlannedDate = '2026-10-15'
  d.invoices = [invoice('unpaid', 10000, '2026-11-30')]
- const plan = treasuryPlan(d, '2026-10-04', 90, 5000)
+ const plan = treasuryPlan(d, '2026-10-04', 25, 5000)
  expect(plan).toMatchObject({ ownerTarget: 5000, firstShortageDate: '2026-10-15', taxesByCriticalDate: 8000,
   proposedAmount: 7000, uncovered: 0 })
  expect(plan.proposed).toMatchObject([{ id: 'unpaid', proposedAmount: 7000 }])
  const afterWithdrawal = { ...d, plannerSettings: {
   ...d.plannerSettings, ownerWithdrawalAmount: 5000, ownerWithdrawalSettledMonthKey: '2026-10',
  } }
- expect(treasuryPlan(afterWithdrawal, '2026-10-04', 90, 5000)).toMatchObject({
+ expect(treasuryPlan(afterWithdrawal, '2026-10-04', 25, 5000)).toMatchObject({
   ownerAlreadyWithdrawn: 5000, proposedAmount: 2000,
  })
 
  d.invoices[0].ribaAllocatedAmount = 10000
  d.ribaBatches = [{ ...batch(), allocations: [{ id: 'a1', invoiceId: 'unpaid', amount: 10000 }] }]
  const paid = settleRibaBatch(d, 'b1', '2026-10-04')
- expect(treasuryPlan(paid, '2026-10-04', 90, 5000)).toMatchObject({ needed: 0, proposed: [] })
+ expect(treasuryPlan(paid, '2026-10-04', 25, 5000)).toMatchObject({ needed: 0, proposed: [] })
 })
 
 it('does not propose the same credit both as an invoice and as a presented batch', () => {
@@ -119,4 +119,39 @@ it('proposes credit that can cover an earlier shortage even if it matures before
   firstShortageDate: '2026-10-15', criticalDate: '2026-10-26', needed: 12000, uncovered: 9000,
   proposed: [{ id: 'early', proposedAmount: 3000 }, { id: 'late', proposedAmount: 3000 }],
  })
+})
+
+it('plans the minimum owner target in each month, keeping bank reserve separate', () => {
+ const d = data()
+ d.bankAccounts[0].currentBalance = 17000
+ d.plannerSettings.ownerWithdrawalPlannedDate = '2027-01-31'
+ const original = structuredClone(d)
+ const plan = treasuryPlan(d, '2027-01-02', 90, 5000)
+ expect(plan.ownerSchedule).toEqual([
+  { monthKey: '2027-01', date: '2027-01-31', amount: 5000 },
+  { monthKey: '2027-02', date: '2027-02-28', amount: 5000 },
+  { monthKey: '2027-03', date: '2027-03-31', amount: 5000 },
+ ])
+ expect(plan).toMatchObject({ reserve: 5000, minimum: 2000, needed: 3000, firstShortageDate: '2027-03-31', uncovered: 3000 })
+ expect(d).toEqual(original)
+ d.plannerSettings.ownerWithdrawalAmount = 5000
+ d.plannerSettings.ownerWithdrawalSettledMonthKey = '2027-01'
+ d.bankAccounts[0].currentBalance = 12000
+ expect(treasuryPlan(d, '2027-01-02', 90, 5000)).toMatchObject({
+  minimum: 2000, ownerAlreadyWithdrawn: 5000, ownerSchedule: plan.ownerSchedule.slice(1),
+ })
+ d.plannerSettings.ownerWithdrawalAmount = 6000
+ expect(treasuryPlan(d, '2027-01-02', 90, 5000).ownerSchedule.map(item => item.amount)).toEqual([6000, 6000])
+})
+
+it('keeps the unpaid balance of a smaller current draw and accrues the recurring target across years', () => {
+ const d = data()
+ d.plannerSettings.ownerWithdrawalAmount = 3000
+ d.plannerSettings.ownerWithdrawalSettledMonthKey = '2027-12'
+ d.plannerSettings.ownerWithdrawalPlannedDate = '2027-12-31'
+ expect(treasuryPlan(d, '2027-12-31', 61, 5000).ownerSchedule).toEqual([
+  { monthKey: '2027-12', date: '2027-12-31', amount: 2000 },
+  { monthKey: '2028-01', date: '2028-01-31', amount: 5000 },
+  { monthKey: '2028-02', date: '2028-02-29', amount: 5000 },
+ ])
 })

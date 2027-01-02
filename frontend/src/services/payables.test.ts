@@ -273,7 +273,7 @@ describe('payables scadenzario', () => {
       ],
     })
 
-    const snapshot30 = calculateCashFlowSnapshot(data, dateKey(0))
+    const snapshot30 = calculateCashFlowSnapshot(data, dateKey(0), 0)
     expect(snapshot30.windows[0].outflow).toBe(2000)
   })
 
@@ -315,7 +315,7 @@ describe('payables scadenzario', () => {
       installments: [{ installmentNo: 1, amount: 3660, dueDate: dateKey(5), note: 'Saldo unico' }],
     })
 
-    const snapshot = calculateCashFlowSnapshot(single, dateKey(0))
+    const snapshot = calculateCashFlowSnapshot(single, dateKey(0), 0)
     expect((single.payables?.[0].installments.length ?? 0)).toBe(1)
     expect(snapshot.windows[0].outflow).toBe(3660)
   })

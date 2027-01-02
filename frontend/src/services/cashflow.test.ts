@@ -137,7 +137,7 @@ describe('cashflow and credit control', () => {
   })
 
   it('calcola proiezioni 30/60/90 con entrate, uscite, scaduti e rischio', () => {
-    const snapshot = calculateCashFlowSnapshot(baseData(), '2026-02-10')
+    const snapshot = calculateCashFlowSnapshot(baseData(), '2026-02-10', 0)
     expect(snapshot.baseLiquidity).toBe(2000)
     expect(snapshot.windows[0].days).toBe(30)
     expect(snapshot.windows[0].inflow).toBeGreaterThan(0)
@@ -175,7 +175,7 @@ describe('cashflow and credit control', () => {
       dueDate: '2026-05-16',
     })
 
-    const snapshot = calculateCashFlowSnapshot(data, '2026-05-01')
+    const snapshot = calculateCashFlowSnapshot(data, '2026-05-01', 0)
     const events = buildCalendarEvents(data, '2026-05-01', 'mese')
 
     expect(snapshot.windows[0].outflow).toBe(750)
@@ -190,4 +190,16 @@ it('non somma due volte fattura e RIBA e sottrae l’anticipo dalla maturazione'
  expect(calculateCashFlowSnapshot(data,'2026-02-10').windows[0].inflow).toBe(800)
  data.ribaBatches[0].collectionDate='2026-05-01'
  expect(calculateCashFlowSnapshot(data,'2026-02-10').windows[0].inflow).toBe(700)
+})
+
+it('includes the monthly owner target in projected cash and future calendar dates', () => {
+ const data = structuredClone(emptyData)
+ data.plannerSettings.ownerWithdrawalAmount = 3000
+ data.plannerSettings.ownerWithdrawalPlannedDate = '2027-01-31'
+ const projected = calculateCashFlowSnapshot(data, '2027-01-02')
+ expect(projected.windows.map(window => window.outflow)).toEqual([5000, 10000, 15000])
+ expect(projected.points[3].ownerWithdrawal).toBe(15000)
+ expect(buildCalendarEvents(data, '2027-01-15').filter(event => event.type === 'owner-withdrawal').map(event => event.amount)).toEqual([5000])
+ data.plannerSettings.ownerWithdrawalSettledMonthKey = '2027-01'
+ expect(calculateCashFlowSnapshot(data, '2027-01-02').windows.map(window => window.outflow)).toEqual([2000, 7000, 12000])
 })

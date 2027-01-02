@@ -9,7 +9,7 @@ import { SupplierInvoiceCapture } from './SupplierInvoiceCapture'
 import { TreasuryPanel } from './TreasuryPanel'
 import { MonthlyContingencyPanel } from './MonthlyContingencyPanel'
 import { monthlyContingencySchedule } from '../../services/monthlyContingency'
-import { CASH_RESERVE, treasuryPlan } from '../../services/treasury'
+import { CASH_RESERVE, MINIMUM_OWNER_NET_TARGET, ownerTargetSchedule, treasuryPlan } from '../../services/treasury'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { productionRpc } from '../../services/liveProduction'
 import type { FormEvent } from 'react'
@@ -137,7 +137,7 @@ const mapPayableCategory = (category: PayableCategory): OutflowCategory => {
   return 'altri-costi'
 }
 
-const buildLiquidityProjection = (data: ErpData, ownerWithdrawal: ReturnType<typeof calculateOwnerWithdrawalSnapshot>, horizonDays: 7 | 30 | 60 | 90, referenceDate = today()): LiquidityProjection => {
+const buildLiquidityProjection = (data: ErpData, horizonDays: 7 | 30 | 60 | 90, referenceDate = today()): LiquidityProjection => {
   const endDate = addDaysKey(referenceDate, horizonDays)
   const startBalance = data.bankAccounts.reduce((sum, account) => sum + account.currentBalance, 0)
   const vatQuarterOutflows = calculateVatQuarterOutflows(data)
@@ -199,11 +199,11 @@ const buildLiquidityProjection = (data: ErpData, ownerWithdrawal: ReturnType<typ
     addOutflow({ ...reserve, label: 'Accantonamento mensile', category: 'accantonamento', kind: 'contingency' })
   }
 
-  if (ownerWithdrawal.plannedDate <= endDate && ownerWithdrawal.amount > 0) {
+  for (const withdrawal of ownerTargetSchedule(data, referenceDate, endDate)) {
     addOutflow({
-      date: ownerWithdrawal.plannedDate < referenceDate ? referenceDate : ownerWithdrawal.plannedDate,
-      amount: round(ownerWithdrawal.amount),
-      label: 'Prelievo titolare',
+      date: withdrawal.date,
+      amount: withdrawal.amount,
+      label: `Obiettivo prelievo titolare ${withdrawal.monthKey}`,
       category: 'prelievo-titolare',
       kind: 'owner-withdrawal',
     })
@@ -326,11 +326,9 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
   const nightlyEconomics=data.nightlyPlanning?.economics?.monthKey===economicGoal.monthKey?data.nightlyPlanning.economics:null
   const ownerWithdrawal = useMemo(() => calculateOwnerWithdrawalSnapshot(data), [data])
   const withdrawalLimit = useMemo(() => treasuryPlan(data, today()).withdrawable, [data])
-  const projectedWithdrawal = useMemo(() => ({ ...ownerWithdrawal,
-    amount: ownerWithdrawal.settled ? 0 : Math.min(ownerWithdrawal.amount, withdrawalLimit ?? 0),
-  }), [ownerWithdrawal, withdrawalLimit])
-  const liquidityProjection = useMemo(() => buildLiquidityProjection(data, projectedWithdrawal, liquidityRange), [data, projectedWithdrawal, liquidityRange])
-  const liquidityProjection30 = useMemo(() => buildLiquidityProjection(data, projectedWithdrawal, 30), [data, projectedWithdrawal])
+  const ownerMonthlyTarget = Math.max(MINIMUM_OWNER_NET_TARGET, ownerWithdrawal.amount)
+  const liquidityProjection = useMemo(() => buildLiquidityProjection(data, liquidityRange), [data, liquidityRange])
+  const liquidityProjection30 = useMemo(() => buildLiquidityProjection(data, 30), [data])
   const creditRows = useMemo(() => calculateCreditControl(data, { state: creditState }), [data, creditState])
   const calendarEvents = useMemo(() => buildCalendarEvents(data, today(), calendarView), [data, calendarView])
   const payables = data.payables ?? []
@@ -558,7 +556,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
 
     <section className="panel">
       <div className="panel-head"><div><span className="eyebrow">PRELIEVO TITOLARE</span><h3>Voce finanziaria separata</h3></div><div className="row-actions"><button onClick={() => setModal({ type: 'owner-withdrawal' })}>Modifica</button><button className="primary" onClick={() => run(() => markOwnerWithdrawalSettled(data), 'Prelievo titolare segnato come effettuato.')}>{ownerWithdrawal.settled ? 'Effettuato' : 'Marca effettuato'}</button></div></div>
-      <div className="stat-grid"><div className="stat-card"><span>Importo mensile</span><strong>{money(ownerWithdrawal.amount)}</strong><small>Separa cassa personale e costi aziendali</small></div><div className="stat-card"><span>Data prevista</span><strong>{ownerWithdrawal.plannedDate}</strong><small>{ownerWithdrawal.settled ? 'Già effettuato questo mese' : 'In attesa di prelievo'}</small></div><div className="stat-card"><span>Stato</span><strong>{ownerWithdrawal.settled ? 'Effettuato' : 'Da effettuare'}</strong><small>{ownerWithdrawal.settledAt ? new Date(ownerWithdrawal.settledAt).toLocaleString('it-IT') : 'Non ancora registrato'}</small></div><div className="stat-card"><span>Prelievo previsto entro la riserva</span><strong>{money(projectedWithdrawal.amount)}</strong><small>Considerato nella previsione di liquidità</small></div></div>
+      <div className="stat-grid"><div className="stat-card"><span>Importo mensile</span><strong>{money(ownerWithdrawal.amount)}</strong><small>Separa cassa personale e costi aziendali</small></div><div className="stat-card"><span>Data prevista</span><strong>{ownerWithdrawal.plannedDate}</strong><small>{ownerWithdrawal.settled ? 'Già effettuato questo mese' : 'In attesa di prelievo'}</small></div><div className="stat-card"><span>Stato</span><strong>{ownerWithdrawal.settled ? 'Effettuato' : 'Da effettuare'}</strong><small>{ownerWithdrawal.settledAt ? new Date(ownerWithdrawal.settledAt).toLocaleString('it-IT') : 'Non ancora registrato'}</small></div><div className="stat-card"><span>Prelievo massimo disponibile</span><strong>{withdrawalLimit === null ? 'Da calcolare' : money(withdrawalLimit)}</strong><small>Distinto dall’obiettivo di {money(ownerMonthlyTarget)} ogni mese nella previsione di liquidità</small></div></div>
     </section>
 
     <OwnerPasswordGate title="Preventivi confermati in finanza" connection={passwordConnection} onAccessChange={setConfirmedUnlocked}>{() => <p>Modifiche sbloccate per 5 minuti.</p>}</OwnerPasswordGate>
@@ -596,10 +594,10 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
         </article>
 
         <article className="cashflow-card">
-          <div className="panel-head"><div><span className="eyebrow">USCITE PER CATEGORIA</span><h3>Solo dati reali registrati</h3></div></div>
+          <div className="panel-head"><div><span className="eyebrow">USCITE PER CATEGORIA</span><h3>Uscite registrate e obiettivi previsti</h3></div></div>
           <div className="category-bars">{outflowByCategory.map((item) => <div className="category-row" key={item.key}><span>{item.label}</span><div className="category-track"><i style={{ width: `${Math.max(6, (item.value / maxCategoryBar) * 100)}%` }} /></div><strong>{money(item.value)}</strong></div>)}</div>
           {!outflowByCategory.length && <div className="empty"><div>◇</div><p>Nessuna uscita categorizzabile nel periodo selezionato.</p></div>}
-          <small className="cashflow-footnote">Il prelievo titolare resta separato dalle uscite operative.</small>
+          <small className="cashflow-footnote">Il compenso minimo del titolare di {money(ownerMonthlyTarget)} al mese è un obiettivo di previsione, separato dalle uscite operative e dalla riserva bancaria; non crea pagamenti.</small>
         </article>
       </div>
     </section>
