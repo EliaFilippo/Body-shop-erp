@@ -31,7 +31,7 @@ describe('accantonamento mensile', () => {
     expect(treasuryPlan(data, '2027-01-15', 20)).toMatchObject({
       needed: 200, minimum: 4800, firstShortageDate: '2027-01-31',
     })
-    expect(calculateCashFlowSnapshot(data, '2027-01-15').windows[0]).toMatchObject({ outflow: 600, balance: 4800 })
+    expect(calculateCashFlowSnapshot(data, '2027-01-15', 0).windows[0]).toMatchObject({ outflow: 600, balance: 4800 })
     expect(buildCalendarEvents(data, '2027-01-15')).toContainEqual(expect.objectContaining({
       type: 'contingency', date: '2027-01-31', amount: 600,
     }))

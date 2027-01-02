@@ -3,7 +3,7 @@ export { confirmedQuoteForecasts } from './receivableFlows'
 import type { ErpData } from '../types'
 import { invoiceDocumentStatus } from './documents'
 import { calculateOwnerWithdrawalSnapshot } from './finance'
-import { treasuryPlan } from './treasury'
+import { MINIMUM_OWNER_NET_TARGET, ownerTargetSchedule, treasuryPlan } from './treasury'
 import { calculateVatQuarterOutflows } from './vatQuarterly'
 import { monthlyContingencySchedule } from './monthlyContingency'
 
@@ -75,12 +75,16 @@ export interface CalendarEvent {
   customerId?: string
 }
 
-export function calculateCashFlowSnapshot(data: ErpData, referenceDate = todayKey()): CashFlowSnapshot {
+export function calculateCashFlowSnapshot(data: ErpData, referenceDate = todayKey(), minimumOwnerTarget = MINIMUM_OWNER_NET_TARGET): CashFlowSnapshot {
   const baseLiquidity = data.bankAccounts.length ? round(data.bankAccounts.reduce((sum, item) => sum + item.currentBalance, 0)) : null
   const openInvoices = data.invoices.filter((invoice) => !['Incassata', 'Stornata'].includes(invoice.status))
   const ownerWithdrawal = calculateOwnerWithdrawalSnapshot(data, referenceDate)
   const projectedWithdrawal = Math.min(ownerWithdrawal.amount, treasuryPlan(data, referenceDate).withdrawable ?? 0)
   const withdrawalDate = ownerWithdrawal.plannedDate < referenceDate ? referenceDate : ownerWithdrawal.plannedDate
+  const ownerSchedule = minimumOwnerTarget > 0
+    ? ownerTargetSchedule(data, referenceDate, addDays(referenceDate, 90), minimumOwnerTarget)
+    : [{ date: withdrawalDate, amount: projectedWithdrawal }]
+  const ownerOutflowThrough = (date: string) => ownerSchedule.filter(item => item.date <= date).reduce((sum, item) => sum + item.amount, 0)
   const vatQuarterOutflows = calculateVatQuarterOutflows(data)
   const quoteForecasts = confirmedQuoteForecasts(data)
 
@@ -102,7 +106,7 @@ export function calculateCashFlowSnapshot(data: ErpData, referenceDate = todayKe
       .flatMap((payable) => payable.installments.map((installment) => ({ payable, installment })))
       .filter(({ installment }) => installment.status !== 'Pagato' && installment.dueDate && installment.dueDate <= end)
       .reduce((sum, { installment }) => sum + installment.amount, 0)
-    const ownerWithdrawalOutflow = withdrawalDate <= end ? projectedWithdrawal : 0
+    const ownerWithdrawalOutflow = ownerOutflowThrough(end)
     const vatOutflow = vatQuarterOutflows
       .filter((item) => item.dueDate <= end)
       .reduce((sum, item) => sum + item.amount, 0)
@@ -141,7 +145,7 @@ export function calculateCashFlowSnapshot(data: ErpData, referenceDate = todayKe
     const liquidBalance = round((baseLiquidity ?? 0) + inflow - outflow)
     const overdueAtPoint = round(invoicesWithResidual.filter((item) => item.invoice.dueDate < date).reduce((sum, item) => sum + item.residual, 0))
     const expectedAtPoint = round(invoicesWithResidual.filter((item) => item.invoice.dueDate >= date).reduce((sum, item) => sum + item.residual, 0))
-    const ownerWithdrawalOutflow = withdrawalDate <= date ? projectedWithdrawal : 0
+    const ownerWithdrawalOutflow = ownerOutflowThrough(date)
     return {
       label: offset === 0 ? 'Oggi' : `+${offset}g`,
       date,
@@ -216,7 +220,6 @@ const calendarStatus = (date: string, referenceDate: string): CalendarEvent['sta
 export function buildCalendarEvents(data: ErpData, referenceDate = todayKey(), view: 'giorno' | 'settimana' | 'mese' = 'mese'): CalendarEvent[] {
   const limitDays = view === 'giorno' ? 0 : view === 'settimana' ? 7 : 31
   const endDate = addDays(referenceDate, limitDays)
-  const ownerWithdrawal = calculateOwnerWithdrawalSnapshot(data, referenceDate)
   const vatQuarterOutflows = calculateVatQuarterOutflows(data)
 
   const events: CalendarEvent[] = []
@@ -276,14 +279,14 @@ export function buildCalendarEvents(data: ErpData, referenceDate = todayKey(), v
     if(reminder>=referenceDate&&reminder<=endDate)events.push({id:`riba-reminder-${batch.id}`,type:'riba-reminder',title:`RIBA ${batch.number}: scadenza tra 15 giorni`,date:reminder,status:calendarStatus(reminder,referenceDate),amount:batch.total})
   })
 
-  if (ownerWithdrawal.plannedDate >= referenceDate && ownerWithdrawal.plannedDate <= endDate) {
+  for (const withdrawal of ownerTargetSchedule(data, referenceDate, endDate)) {
     events.push({
-      id: `owner-withdrawal-${ownerWithdrawal.monthKey}`,
+      id: `owner-withdrawal-${withdrawal.monthKey}`,
       type: 'owner-withdrawal',
-      title: 'Prelievo titolare',
-      date: ownerWithdrawal.plannedDate,
-      status: calendarStatus(ownerWithdrawal.plannedDate, referenceDate),
-      amount: round(ownerWithdrawal.amount),
+      title: 'Obiettivo prelievo titolare',
+      date: withdrawal.date,
+      status: calendarStatus(withdrawal.date, referenceDate),
+      amount: withdrawal.amount,
     })
   }
 

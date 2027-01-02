@@ -35,6 +35,24 @@ function ownerEarned(data: ErpData, today: string) {
 export function ribaExposure(data: ErpData, bankId?: string) {
  return round(data.ribaBatches.filter(b => (!bankId || b.bankAccountId===bankId) && b.status === 'Anticipata').reduce((sum,b)=>sum+b.advancedAmount,0))
 }
+/** Planning only: each month has its own target. A recorded withdrawal reduces
+ * that month's outstanding target, not future months or the bank reserve. */
+export function ownerTargetSchedule(data: ErpData, from: string, to: string, minimumOwnerTarget = MINIMUM_OWNER_NET_TARGET) {
+ const schedule: { monthKey: string; date: string; amount: number }[] = []
+ if (from > to) return schedule
+ const month = new Date(`${from.slice(0, 7)}-01T12:00:00Z`)
+ while (Number.isFinite(month.getTime())) {
+  const monthStart = month.toISOString().slice(0, 10)
+  if (monthStart > to) break
+  const owner = calculateOwnerWithdrawalSnapshot(data, monthStart)
+  const amount = round(Math.max(0, Math.max(minimumOwnerTarget, owner.amount) - (owner.settled ? owner.amount : 0)))
+  const date = owner.plannedDate < from ? from : owner.plannedDate
+  if (amount > 0 && date <= to) schedule.push({ monthKey: owner.monthKey, date, amount })
+  month.setUTCMonth(month.getUTCMonth() + 1)
+ }
+ return schedule
+}
+
 export function treasuryPlan(data: ErpData, today: string, horizon = 90, minimumOwnerTarget = 0) {
  const alerts: { id: string; kind: 'Pagamento'|'R.I.B.A. da presentare'|'R.I.B.A. in scadenza'|'Accantonamento'; date: string; amount: number; title: string }[]=[]
  const flows = new Map<string,number>()
@@ -92,8 +110,9 @@ export function treasuryPlan(data: ErpData, today: string, horizon = 90, minimum
   : owner.settled ? 0 : round(Math.max(0, Math.min(recognizedOwnerPay, conservativeMinimum - CASH_RESERVE)))
  const ownerTarget = Math.max(minimumOwnerTarget, owner.amount)
  const ownerAlreadyWithdrawn = owner.settled ? owner.amount : 0
+ const ownerSchedule = minimumOwnerTarget > 0 ? ownerTargetSchedule(data, today, end, minimumOwnerTarget) : []
  if (minimumOwnerTarget > 0) {
-  flow(owner.plannedDate, -(ownerTarget - ownerAlreadyWithdrawn))
+  for (const withdrawal of ownerSchedule) flow(withdrawal.date, -withdrawal.amount)
  } else if (!owner.settled && withdrawable !== null) {
   flow(owner.plannedDate, -Math.min(owner.amount, withdrawable))
  }
@@ -136,5 +155,5 @@ export function treasuryPlan(data: ErpData, today: string, horizon = 90, minimum
  const monthlyRevenue = data.invoices.filter(i => isRealizedInvoice(i) && i.issueDate.startsWith(month))
   .reduce((sum, i) => sum + i.taxableAmount, 0) + historicalRevenues(data).filter(row => row.date.startsWith(month)).reduce((sum, row) => sum + row.amount, 0)
  const taxesByCriticalDate = round(taxPayments.reduce((sum, payment) => payment.date <= criticalDate ? sum + payment.amount : sum, 0))
- return {withdrawable, recognizedOwnerPay, ownerTarget, ownerAlreadyWithdrawn, taxesByCriticalDate, reserve: CASH_RESERVE, minimum, alerts:alerts.sort((a,b)=>a.date.localeCompare(b.date)),exposure,available,needed,criticalDate,firstShortageDate,eligible,proposed,proposedAmount,uncovered:round(Math.max(0,CASH_RESERVE-shiftedMinimum)),revenueGap:round(Math.max(0,data.plannerSettings.monthlyRevenueGoal-monthlyRevenue)),hasBankBalance:data.bankAccounts.length>0}
+ return {withdrawable, recognizedOwnerPay, ownerTarget, ownerAlreadyWithdrawn, ownerSchedule, taxesByCriticalDate, reserve: CASH_RESERVE, minimum, alerts:alerts.sort((a,b)=>a.date.localeCompare(b.date)),exposure,available,needed,criticalDate,firstShortageDate,eligible,proposed,proposedAmount,uncovered:round(Math.max(0,CASH_RESERVE-shiftedMinimum)),revenueGap:round(Math.max(0,data.plannerSettings.monthlyRevenueGoal-monthlyRevenue)),hasBankBalance:data.bankAccounts.length>0}
 }
