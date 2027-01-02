@@ -36,12 +36,25 @@ export function confirmedQuoteForecasts(data: ErpData) {
 }
 
 
+export function receivableInvoiceBalances(data: ErpData) {
+ const allocated = new Map<string, number>()
+ for (const batch of data.ribaBatches) {
+  if (!['Presentata', 'Anticipata'].includes(batch.status)) continue
+  for (const item of batch.allocations) {
+   allocated.set(item.invoiceId, (allocated.get(item.invoiceId) ?? 0) + item.amount)
+  }
+ }
+ return data.invoices.filter(invoice => isRealizedInvoice(invoice) && !['Incassata', 'Insoluta', 'Contestata'].includes(invoice.status))
+  .map(invoice => ({
+   invoice,
+   amount: round(Math.max(0, invoice.total - invoice.collectedAmount - Math.max(invoice.ribaAllocatedAmount, allocated.get(invoice.id) ?? 0))),
+  }))
+}
+
 export function receivableFlows(data:ErpData){
  const active=data.ribaBatches.filter(batch=>['Presentata','Anticipata'].includes(batch.status))
- const invoices=data.invoices.filter(invoice=>isRealizedInvoice(invoice)&&!['Incassata','Insoluta','Contestata'].includes(invoice.status)).map(invoice=>{
-  const assigned=active.reduce((sum,batch)=>sum+batch.allocations.filter(item=>item.invoiceId===invoice.id).reduce((value,item)=>value+item.amount,0),0)
-  return {dueDate:invoice.dueDate,amount:round(Math.max(0,invoice.total-invoice.collectedAmount-Math.max(invoice.ribaAllocatedAmount,assigned))),kind:'invoice' as const}
- })
+ const invoices=receivableInvoiceBalances(data).map(({invoice, amount}) =>
+  ({dueDate:invoice.dueDate,amount,kind:'invoice' as const}))
  const batches=active.map(batch=>({dueDate:batch.collectionDate||batch.dueDate,amount:round(Math.max(0,batch.total-batch.advancedAmount)),kind:'riba' as const}))
  return [...invoices,...batches,...confirmedQuoteForecasts(data).map(item=>({...item,kind:'forecast' as const}))].filter(item=>item.amount>0&&Boolean(item.dueDate))
 }

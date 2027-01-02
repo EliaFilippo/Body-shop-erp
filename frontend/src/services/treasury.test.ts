@@ -74,3 +74,49 @@ it('limits owner withdrawals to recorded compensation and preserves the reserve 
  d.bankAccounts[0].currentBalance = 10000
  expect(treasuryPlan(d, '2026-10-04').withdrawable).toBe(300)
 })
+
+it('proposes only the sum missing before an F24 and the monthly owner target', () => {
+ const d = createPayableEntry(data(), {
+  kind: 'f24', category: 'f24-imposte', description: 'Versamento imposte', totalAmount: 8000,
+  paymentMethod: 'F24', dueDate: '2026-10-15', installments: [{ installmentNo: 1, amount: 8000, dueDate: '2026-10-15' }],
+ })
+ d.bankAccounts[0].currentBalance = 11000
+ d.plannerSettings.ownerWithdrawalPlannedDate = '2026-10-15'
+ d.invoices = [invoice('unpaid', 10000, '2026-11-30')]
+ const plan = treasuryPlan(d, '2026-10-04', 90, 5000)
+ expect(plan).toMatchObject({ ownerTarget: 5000, firstShortageDate: '2026-10-15', taxesByCriticalDate: 8000,
+  proposedAmount: 7000, uncovered: 0 })
+ expect(plan.proposed).toMatchObject([{ id: 'unpaid', proposedAmount: 7000 }])
+ const afterWithdrawal = { ...d, plannerSettings: {
+  ...d.plannerSettings, ownerWithdrawalAmount: 5000, ownerWithdrawalSettledMonthKey: '2026-10',
+ } }
+ expect(treasuryPlan(afterWithdrawal, '2026-10-04', 90, 5000)).toMatchObject({
+  ownerAlreadyWithdrawn: 5000, proposedAmount: 2000,
+ })
+
+ d.invoices[0].ribaAllocatedAmount = 10000
+ d.ribaBatches = [{ ...batch(), allocations: [{ id: 'a1', invoiceId: 'unpaid', amount: 10000 }] }]
+ const paid = settleRibaBatch(d, 'b1', '2026-10-04')
+ expect(treasuryPlan(paid, '2026-10-04', 90, 5000)).toMatchObject({ needed: 0, proposed: [] })
+})
+
+it('does not propose the same credit both as an invoice and as a presented batch', () => {
+ const d = bill(10000, '2026-10-15')
+ d.bankAccounts[0].currentBalance = 5000
+ d.invoices = [invoice('i1', 10000, '2026-11-30')]
+ d.ribaBatches = [batch()]
+ expect(treasuryPlan(d, '2026-10-04').proposed).toMatchObject([{ kind: 'Distinta', proposedAmount: 10000 }])
+})
+
+it('proposes credit that can cover an earlier shortage even if it matures before the largest shortage', () => {
+ const d = createPayableEntry(bill(6000, '2026-10-15'), {
+  kind: 'f24', category: 'f24-imposte', description: 'Versamento imposte', totalAmount: 12000,
+  paymentMethod: 'F24', dueDate: '2026-10-26', installments: [{ installmentNo: 1, amount: 12000, dueDate: '2026-10-26' }],
+ })
+ d.bankAccounts[0].currentBalance = 5000
+ d.invoices = [invoice('early', 6000, '2026-10-20'), invoice('late', 3000, '2026-11-20')]
+ expect(treasuryPlan(d, '2026-10-04')).toMatchObject({
+  firstShortageDate: '2026-10-15', criticalDate: '2026-10-26', needed: 12000, uncovered: 9000,
+  proposed: [{ id: 'early', proposedAmount: 3000 }, { id: 'late', proposedAmount: 3000 }],
+ })
+})
