@@ -5,6 +5,7 @@ import { invoiceDocumentStatus } from './documents'
 import { calculateOwnerWithdrawalSnapshot } from './finance'
 import { treasuryPlan } from './treasury'
 import { calculateVatQuarterOutflows } from './vatQuarterly'
+import { monthlyContingencySchedule } from './monthlyContingency'
 
 const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
 const dayMs = 86400000
@@ -66,7 +67,7 @@ export interface CreditFilter {
 
 export interface CalendarEvent {
   id: string
-  type: 'delivery' | 'invoice-due' | 'riba-due' | 'riba-reminder' | 'payment-expected' | 'response-needed' | 'owner-withdrawal' | 'payable-due' | 'vat-quarter'
+  type: 'delivery' | 'invoice-due' | 'riba-due' | 'riba-reminder' | 'payment-expected' | 'response-needed' | 'owner-withdrawal' | 'payable-due' | 'vat-quarter' | 'contingency'
   title: string
   date: string
   status: 'scaduto' | 'oggi' | 'imminente' | 'futuro'
@@ -105,7 +106,9 @@ export function calculateCashFlowSnapshot(data: ErpData, referenceDate = todayKe
     const vatOutflow = vatQuarterOutflows
       .filter((item) => item.dueDate <= end)
       .reduce((sum, item) => sum + item.amount, 0)
-    return round(expectedEvents + payableInstallments + ownerWithdrawalOutflow + vatOutflow)
+    const contingency = monthlyContingencySchedule(data.financeSettings, referenceDate, end)
+      .reduce((sum, item) => sum + item.amount, 0)
+    return round(expectedEvents + payableInstallments + ownerWithdrawalOutflow + vatOutflow + contingency)
   }
 
   const windows: CashFlowWindow[] = [30, 60, 90].map((days) => {
@@ -310,6 +313,16 @@ export function buildCalendarEvents(data: ErpData, referenceDate = todayKey(), v
         amount: round(item.amount),
       })
     })
+
+  for (const reserve of monthlyContingencySchedule(data.financeSettings, referenceDate, endDate)) {
+    events.push({
+      ...reserve,
+      id: `contingency-${reserve.date}`,
+      type: 'contingency',
+      title: 'Accantonamento mensile',
+      status: calendarStatus(reserve.date, referenceDate),
+    })
+  }
 
   ;(data.quotes ?? [])
     .filter((quote) => quote.status === 'inviato' && quote.dueDate >= referenceDate && quote.dueDate <= endDate)

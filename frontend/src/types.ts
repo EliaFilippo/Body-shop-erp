@@ -853,10 +853,18 @@ export interface VatQuarterRecord {
   adjustments: VatQuarterAdjustment[]
 }
 
+export interface MonthlyContingencyBudget {
+  general: number
+  employees: number
+  contractors: number
+}
+
 export interface FinanceSettings {
   defaultVatRate: number
   defaultPaymentDays: number
   minimumProjectedBalance: number
+  monthlyContingency?: MonthlyContingencyBudget
+  monthlyContingencySettledMonth?: string | null
   laborHourlyCost?: number
   laborHoursBase?: 'preventivate' | 'effettive'
   laborOperatorById?: Record<string, number>
