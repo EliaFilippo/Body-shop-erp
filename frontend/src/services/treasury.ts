@@ -5,6 +5,7 @@ import { receivableFlows, receivableInvoiceBalances, ribaDueAlerts } from './rec
 import type { ErpData } from '../types'
 import { calculateOwnerWithdrawalSnapshot } from './finance'
 import { calculateVatQuarterOutflows } from './vatQuarterly'
+import { monthlyContingencySchedule } from './monthlyContingency'
 const round = (n: number) => Math.round(n * 100) / 100
 const add = (date: string, days: number) => { const d = new Date(`${date}T12:00:00Z`); d.setUTCDate(d.getUTCDate()+days); return d.toISOString().slice(0,10) }
 export const RIBA_CREDIT_LIMIT = 40000
@@ -35,7 +36,7 @@ export function ribaExposure(data: ErpData, bankId?: string) {
  return round(data.ribaBatches.filter(b => (!bankId || b.bankAccountId===bankId) && b.status === 'Anticipata').reduce((sum,b)=>sum+b.advancedAmount,0))
 }
 export function treasuryPlan(data: ErpData, today: string, horizon = 90, minimumOwnerTarget = 0) {
- const alerts: { id: string; kind: 'Pagamento'|'R.I.B.A. da presentare'|'R.I.B.A. in scadenza'; date: string; amount: number; title: string }[]=[]
+ const alerts: { id: string; kind: 'Pagamento'|'R.I.B.A. da presentare'|'R.I.B.A. in scadenza'|'Accantonamento'; date: string; amount: number; title: string }[]=[]
  const flows = new Map<string,number>()
  const taxPayments: { date: string; amount: number }[] = []
  let committedOutflows = 0
@@ -58,6 +59,13 @@ export function treasuryPlan(data: ErpData, today: string, horizon = 90, minimum
  for (const vat of calculateVatQuarterOutflows(data)) {
   flow(vat.dueDate, -vat.amount)
   if (vat.dueDate <= end) taxPayments.push({ date: vat.dueDate, amount: vat.amount })
+ }
+ for (const reserve of monthlyContingencySchedule(data.financeSettings, today, end)) {
+  flow(reserve.date, -reserve.amount)
+  if (reserve.date <= add(today, 15)) alerts.push({
+   id: `contingency-${reserve.date}`, kind: 'Accantonamento', date: reserve.date,
+   amount: reserve.amount, title: 'Riserva mensile',
+  })
  }
  const owner=calculateOwnerWithdrawalSnapshot(data,today)
  const candidates: { id:string; kind:'Distinta'|'Fattura'; number:string; date:string; amount:number }[]=[]

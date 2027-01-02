@@ -7,6 +7,8 @@ import type { NoticesConnection } from '../production/PhaseNotices'
 import { QuoteActions } from './QuoteActions'
 import { SupplierInvoiceCapture } from './SupplierInvoiceCapture'
 import { TreasuryPanel } from './TreasuryPanel'
+import { MonthlyContingencyPanel } from './MonthlyContingencyPanel'
+import { monthlyContingencySchedule } from '../../services/monthlyContingency'
 import { CASH_RESERVE, treasuryPlan } from '../../services/treasury'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { productionRpc } from '../../services/liveProduction'
@@ -87,7 +89,7 @@ const vatPresetFromRate = (rate: number): VatPreset => {
   return 'custom'
 }
 
-type OutflowCategory = 'fornitori' | 'f24-imposte' | 'prelievo-titolare' | 'altri-costi'
+type OutflowCategory = 'fornitori' | 'f24-imposte' | 'prelievo-titolare' | 'accantonamento' | 'altri-costi'
 
 type LiquidityPoint = {
   date: string
@@ -102,7 +104,7 @@ type OutflowEntry = {
   amount: number
   label: string
   category: OutflowCategory
-  kind: 'financial-event' | 'owner-withdrawal' | 'payable-installment'
+  kind: 'financial-event' | 'owner-withdrawal' | 'payable-installment' | 'contingency'
 }
 
 type LiquidityProjection = {
@@ -117,6 +119,7 @@ const categoryLabel: Record<OutflowCategory, string> = {
   fornitori: 'Fornitori',
   'f24-imposte': 'F24 / Imposte',
   'prelievo-titolare': 'Prelievo titolare',
+  accantonamento: 'Accantonamento mensile',
   'altri-costi': 'Altri costi',
 }
 
@@ -191,6 +194,10 @@ const buildLiquidityProjection = (data: ErpData, ownerWithdrawal: ReturnType<typ
       kind: 'financial-event',
     })
   })
+
+  for (const reserve of monthlyContingencySchedule(data.financeSettings, referenceDate, endDate)) {
+    addOutflow({ ...reserve, label: 'Accantonamento mensile', category: 'accantonamento', kind: 'contingency' })
+  }
 
   if (ownerWithdrawal.plannedDate <= endDate && ownerWithdrawal.amount > 0) {
     addOutflow({
@@ -380,6 +387,7 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
       fornitori: 0,
       'f24-imposte': 0,
       'prelievo-titolare': 0,
+      accantonamento: 0,
       'altri-costi': 0,
     }
     liquidityProjection.outflows.forEach((entry) => {
@@ -516,6 +524,12 @@ export function FinancePage({ data, onChange, customerById, setError, setNotice,
     </section>
     {!!bankReminders.length&&<section className="panel" aria-label="Avvisi scadenza RIBA"><h3>RIBA in scadenza entro 15 giorni</h3>{bankReminders.map(batch=><p key={batch.id}><strong>{batch.number} · {money(batch.total)}</strong> · scadenza {batch.dueDate} · {batch.dueDate<today()?'SCADUTA':`tra ${dayDiff(today(),batch.dueDate)} giorni`}</p>)}</section>}
     <TreasuryPanel data={data} />
+    <MonthlyContingencyPanel
+      key={JSON.stringify(data.financeSettings.monthlyContingency)}
+      settings={data.financeSettings}
+      month={today().slice(0, 7)}
+      onSave={(financeSettings) => run(() => ({ ...data, financeSettings }), 'Accantonamento mensile salvato.')}
+    />
     <SupplierInvoiceCapture data={data} onSave={input => { onChange(createPayableEntry(data, input)); setNotice('Fattura registrata nello scadenziario.') }} />
     <section className="stat-grid cashflow-kpi-grid">
       <div className="stat-card"><span>Liquidità attuale</span><strong>{money(currentLiquidity)}</strong><small>Saldo bancario registrato</small></div>
